@@ -76,6 +76,8 @@
  *   GET    /api/fitness/day/:day    the curves of one day (heart rate, HRV, Body Battery, blood oxygen)
  *   PUT    /api/fitness/in-export   Fitness is in Export everything { on }; POST /api/fitness/delete: delete all of it, and disconnect
  *   GET    /api/export              everything but the images, as one JSON file (the journal, Health and Fitness only when asked for)
+ *   GET    /api/agents              what agents changed, the last first; ?news=TIME: when the last change was, and the ones after that time
+ *   POST   /api/agents/undo         { id }: take one of these changes back
  *   GET    /api/health              version, time of the last backup
  *   POST   /api/backup              run the nightly backup now
  *   POST   /mcp                     the door for agents (mcp.ts, agents.ts), at an address of its own (AGENTS_HOST), and only while the person lets them in
@@ -94,8 +96,9 @@ import pkg from '../package.json';
 import { pastWith, repeatsOn, type PastRule, type SeriesRule } from '../shared/series';
 import type { D1, D1Stmt, R2 } from './db';
 import { ACCESS_HEADER, AccessError, createVerifier, type Verifier } from './access';
-import type { Found } from './agentRead';
+import type { Found } from './agentKit';
 import { agentTalk } from './agents';
+import { CHANGES_KEPT_DAYS, writer } from './agentWrite';
 import { GARMIN, garminGet, garminToken, GarminError, readActivities, readAge, readBattery, readDays, readFood, readHeart, readHrv, readHrvNight, readMoving, readNights, readOxygen, readVo2, readWeight, readZones, type Activity } from './garmin';
 import { handleMcp } from './mcp';
 import { mayDelete, merge, mergeList, mergeMap, sentOf, type Sent } from './merge';
@@ -2679,7 +2682,7 @@ async function handleMove(request: Request, env: Env, url: URL): Promise<Respons
  *  with what is on locked canvases (the nightly copy always; Export everything only when the person
  *  turned that on in their settings). */
 async function exportAll(env: Env, journal: boolean, cycle: boolean, fitness: boolean, locked: boolean) {
-  const [items, series, pages, revisions, tags, events, notes, transcripts, eventTags, eventRoles, plugins, prefs, journalRes, cycleRes, routines, routineMarks, consistencyTarget, fitnessDays, fitnessActivities, canvases, canvasItems, canvasGroups, canvasTray] = await Promise.all([
+  const [items, series, pages, revisions, tags, events, notes, transcripts, eventTags, eventRoles, plugins, prefs, journalRes, cycleRes, routines, routineMarks, consistencyTarget, fitnessDays, fitnessActivities, canvases, canvasItems, canvasGroups, canvasTray, agentChanges] = await Promise.all([
     env.DB.prepare('SELECT * FROM items ORDER BY day, sort').all(),
     env.DB.prepare('SELECT * FROM series ORDER BY first_day').all(),
     env.DB.prepare('SELECT * FROM week_pages ORDER BY week').all(),
@@ -2704,6 +2707,7 @@ async function exportAll(env: Env, journal: boolean, cycle: boolean, fitness: bo
     env.DB.prepare(`SELECT * FROM canvas_items WHERE deleted = 0${locked ? '' : ' AND canvas_id IN (SELECT id FROM canvases WHERE locked = 0)'} ORDER BY canvas_id, id`).all(),
     env.DB.prepare('SELECT * FROM canvas_groups ORDER BY sort').all(),
     env.DB.prepare('SELECT * FROM canvas_tray WHERE deleted_at IS NULL ORDER BY created_at').all(),
+    env.DB.prepare('SELECT * FROM agent_changes ORDER BY at').all(),
   ]);
   const journalDays = journalRes?.results;
   const cycleDays = cycleRes?.results;
@@ -2734,6 +2738,7 @@ async function exportAll(env: Env, journal: boolean, cycle: boolean, fitness: bo
     canvasItems: canvasItems.results,
     canvasGroups: canvasGroups.results,
     canvasTray: canvasTray.results,
+    agentChanges: agentChanges.results,
   };
 }
 
@@ -2743,6 +2748,7 @@ async function runBackup(env: Env) {
   await env.DB.prepare('DELETE FROM canvas_items WHERE deleted = 1 AND updated_at < ?').bind(new Date(Date.now() - CANVAS_GONE_DAYS * 86_400_000).toISOString()).run();
   // (Longer than that no device is away with its changes.)
   await env.DB.prepare('DELETE FROM edits WHERE updated_at < ?').bind(new Date(Date.now() - 400 * 86_400_000).toISOString()).run();
+  await env.DB.prepare('DELETE FROM agent_changes WHERE at < ?').bind(new Date(Date.now() - CHANGES_KEPT_DAYS * 86_400_000).toISOString()).run();
   if (!data) {
     env.COPY!();
     const result = { at: nowIso(), key: 'backups', items: 0, weekPages: 0 };
@@ -2870,6 +2876,25 @@ async function handleApi(request: Request, env: Env, email: string): Promise<Res
   }
 
   if (path === '/api/tags' && method === 'GET') return json(200, { tags: await listTags(env) });
+  if (path === '/api/agents' || path === '/api/agents/undo') return handleAgentChanges(request, env, url, email);
+
+  // What has a tag, by ids: kept when an agent deletes it, for Undo (agentWrite.ts).
+  const had = path.match(/^\/api\/tags\/([\w-]{1,64})\/had$/);
+  if (had && method === 'GET') {
+    const tables = ['items', 'series', 'events', 'notes', 'canvases'];
+    const rows = (await env.DB.batch([
+      env.DB.prepare('SELECT id FROM tags WHERE parent_id = ? AND deleted_at IS NULL').bind(had[1]),
+      ...tables.map((t) => env.DB.prepare(`SELECT id, deleted_at FROM ${t} WHERE tag_id = ?`).bind(had[1])),
+    ])) as { results: { id: string; deleted_at?: string | null }[] }[];
+    const [links, eventTags] = await Promise.all([getCalendars(env), getEventTags(env)]);
+    const calendars = links.filter((c) => c.tagId === had[1]).map((c) => c.id);
+    const uids = Object.entries(eventTags).filter(([, t]) => t === had[1]).map(([uid]) => uid);
+    return json(200, {
+      had: { ...Object.fromEntries(['tags', ...tables].map((t, i) => [t, rows[i].results.map((r) => r.id)])), calendars, eventTags: uids },
+      // (What was deleted moves too, but it is nothing to tell. A repeat is told by its tasks.)
+      n: rows.slice(1).reduce((n, r, i) => n + (tables[i] === 'series' ? 0 : r.results.filter((x) => !x.deleted_at).length), calendars.length + uids.length),
+    });
+  }
 
   // Import from Teams (1.33): a meeting deleted in Bento is not added again unless asked.
   if (path === '/api/events/dropped' && method === 'GET') {
@@ -2961,20 +2986,45 @@ async function searchAll(env: Env, words: string, kinds: Found['kind'][], from: 
   return all.flatMap((r) => r.results);
 }
 
+/** Asks a route from inside, as a page does; what is wrong comes as an answer. */
+const ownCall = (env: Env, email: string, origin: string) => async (path: string, method = 'GET', body?: unknown): Promise<Response> => {
+  try {
+    return await handleApi(new Request(origin + path, { method, headers: { 'X-Bento-Device': 'agent' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), env, email);
+  } catch (err) {
+    if (err instanceof HttpError) return json(err.status, { error: err.message });
+    throw err;
+  }
+};
+
+/** What agents changed (Settings, Agents), and its Undo. */
+async function handleAgentChanges(request: Request, env: Env, url: URL, email: string): Promise<Response> {
+  if (url.pathname === '/api/agents' && request.method === 'GET') {
+    const row = await env.DB.prepare('SELECT max(updated_at) AS at FROM agent_changes').first<{ at: string | null }>();
+    const w = writer(env.DB, ownCall(env, email, url.origin), '');
+    const news = url.searchParams.get('news');
+    if (news === null) return json(200, { at: row?.at ?? '', changes: await w.list(50) });
+    // An open page asks this every few seconds: the changes are read only when there is one.
+    return json(200, { at: row?.at ?? '', changes: row?.at && row.at > news ? (await w.list(50)).filter((c) => c.at > news && !c.undone) : [] });
+  }
+  if (url.pathname === '/api/agents/undo' && request.method === 'POST') {
+    const { id } = await readJson(request);
+    if (typeof id !== 'string') throw new HttpError(400, 'id is missing');
+    const got = await writer(env.DB, ownCall(env, email, url.origin), '').undo(id);
+    if (!got) throw new HttpError(404, 'no such change');
+    return json(200, got);
+  }
+  throw new HttpError(404, 'no such API route');
+}
+
 /** An agent asks at /mcp. Its tools ask the routes above, as a page without the key of any lock. */
 async function handleAgents(request: Request, env: Env, email: string): Promise<Response> {
   const { origin, pathname } = new URL(request.url);
   if (pathname !== '/mcp') return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
   const [prefs, plugins] = await Promise.all([getPrefs(env), getPlugins(env)]);
-  const ask = async (path: string) => {
-    try {
-      return await handleApi(new Request(origin + path), env, email);
-    } catch (err) {
-      if (err instanceof HttpError) return json(err.status, { error: err.message });
-      throw err;
-    }
-  };
-  return handleMcp(request, async () => agentTalk({ version: VERSION, off: plugins.off, prefs, ask, search: (...what) => searchAll(env, ...what) }));
+  const ask = ownCall(env, email, origin);
+  return handleMcp(request, async (name) =>
+    agentTalk({ version: VERSION, off: plugins.off, prefs, ask, search: (...what) => searchAll(env, ...what), writer: writer(env.DB, ask, name === 'claude-code' ? 'Claude Code' : name || 'An agent') }),
+  );
 }
 
 export default {

@@ -4,42 +4,17 @@
  * What a tool answers is text for reading, not JSON: names in the place of ids, and an id only where
  * the agent needs it for its next question. */
 
-import ICAL from 'ical.js';
-import { addDays, DAY_NAMES, daysBetween, fmtTime, fromIso, mondayOf, monthName, weekdayOf, weekLabel, weekNumber } from '../shared/dates';
-import { eventsOn, type Occurs } from '../shared/events';
+import { addDays, daysBetween, fmtTime, fromIso, mondayOf, monthName, weekLabel, weekNumber } from '../shared/dates';
+import { eventsOn } from '../shared/events';
 import { hm, km, one, READINGS, words, type Reading } from '../shared/fitness';
-import { clockOf, deviceClock, feedEvents, near, parseFeed } from '../shared/ical';
 import { toMarkdown } from '../shared/noteText';
 import { doneIn, marksOf, periodOf, summary, type Data, type Routine } from '../shared/routines';
+import { boot, dayArg, eventsOf, get, isDay, line, many, say, sayDay, span, tagArg, tagged, tagsOf, ROLES, type Bento, type Event, type Found, type Item, type Note, type Tag, type Tree } from './agentKit';
 import type { Activity, Curves, Parts } from './garmin';
 import { type Content, type Tool, ToolError } from './mcp';
 
-/** What was found (worker/index.ts: searchAll). */
-export interface Found {
-  kind: 'task' | 'event' | 'meeting' | 'achievement' | 'week' | 'canvas';
-  day: string;
-  title: string;
-  body: string;
-  state?: string;
-  tagId?: string | null;
-  repeat?: string;
-}
+// ---------- small things ----------
 
-export interface Bento {
-  /** Asks a route, as the page does. */
-  ask(path: string): Promise<Response>;
-  search(text: string, kinds: Found['kind'][], from: string, to: string): Promise<Found[]>;
-  /** The date and the time zone of the person (null: not known, the clock of the server counts). */
-  today: string;
-  zone: string | null;
-  /** The person lets agents read this plugin, and it is on. */
-  may(plugin: string): boolean;
-}
-
-interface Tag { id: string; name: string; parentId: string | null }
-interface Item { id: string; day: string; text: string; state: string; parentId: string | null; sort: number; tagId: string | null }
-interface Event extends Occurs { id: string; end: number | null; location: string; tagId: string | null; role?: string | null; uid?: string; calendar?: string }
-interface Note { id: string; day: string; title: string; body: string; tagId: string | null; eventId: string | null; start: number | null }
 interface Board { id: string; name: string; groupId: string | null; tagId: string | null; locked: boolean; changedAt: string }
 interface Canvases { boards: Board[]; groups: { id: string; name: string }[]; tray: { id: string; kind: string; asset?: string; w?: number; h?: number; text?: string; url?: string; title?: string }[] }
 /** What the tools need of a thing on a canvas (src/plugins/canvas/model.ts). */
@@ -69,41 +44,8 @@ interface Thing {
   flipY?: boolean;
   gray?: boolean;
 }
-interface Boot { tags: Tag[]; calendars: { id: string; name: string; tagId: string | null }[]; eventTags: Record<string, string>; eventRoles: Record<string, string> }
 /** A block of a card of the weekly notes, or a thing of the canvas they were before. */
 interface Block { type?: string; html?: string; asset?: string; nw?: number; nh?: number }
-
-// ---------- small things ----------
-
-const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
-/** "Monday 21 December", with the year when it is not the one of `near`. */
-const sayDay = (day: string, near?: string) => `${DAY_NAMES[weekdayOf(day)]} ${fromIso(day).getDate()} ${monthName(day)}${near && near.slice(0, 4) === day.slice(0, 4) ? '' : ` ${day.slice(0, 4)}`}`;
-const line = (text: unknown, most = 300) => {
-  const s = String(text ?? '').replace(/\s+/g, ' ').trim();
-  return s.length > most ? `${s.slice(0, most)}…` : s;
-};
-const many = (n: number, word: string, more = `${word}s`) => `${n} ${n === 1 ? word : more}`;
-const say = (lines: string[]): Content[] => [{ type: 'text', text: lines.join('\n') }];
-
-function dayArg(args: Record<string, unknown>, name: string, other: string): string {
-  const v = args[name];
-  if (v === undefined) return other;
-  if (!isDay(v)) throw new ToolError(`"${name}" must be a date such as 2026-06-03.`);
-  return v;
-}
-function span(args: Record<string, unknown>, from: string, to: string, most: number): [string, string] {
-  const b = dayArg(args, 'to', args.from !== undefined && args.to === undefined && (args.from as string) > to ? String(args.from) : to);
-  const a = dayArg(args, 'from', from < b ? from : b);
-  if (a > b) throw new ToolError('"from" must not be after "to".');
-  if (daysBetween(a, b) >= most) throw new ToolError(`At most ${most} days in one answer: from ${a} that is up to ${addDays(a, most - 1)}.`);
-  return [a, b];
-}
-
-async function get<T>(bento: Bento, path: string): Promise<T> {
-  const res = await bento.ask(path);
-  if (!res.ok) throw new Error(`${path.split('?')[0]} answered ${res.status}`);
-  return (await res.json()) as T;
-}
 
 function base64(bytes: Uint8Array): string {
   const own = (bytes as unknown as { toBase64?: () => string }).toBase64;
@@ -112,46 +54,6 @@ function base64(bytes: Uint8Array): string {
   // (In parts of a length that three divides, so they can stand one after the other.)
   for (let i = 0; i < bytes.length; i += 24_573) out += btoa(String.fromCharCode(...bytes.subarray(i, i + 24_573)));
   return out;
-}
-
-// ---------- tags ----------
-
-interface Tree {
-  /** Each with the names above it: "Home › Garden". */
-  path: Map<string, string>;
-  /** As the person ordered them. */
-  order: string[];
-  tags: Tag[];
-}
-
-function treeOf(tags: Tag[]): Tree {
-  const order: string[] = [];
-  const path = new Map<string, string>();
-  const walk = (t: Tag, above: string) => {
-    if (path.has(t.id)) return;
-    order.push(t.id);
-    path.set(t.id, above ? `${above} › ${line(t.name, 80)}` : line(t.name, 80));
-    for (const kid of tags.filter((k) => k.parentId === t.id)) walk(kid, path.get(t.id)!);
-  };
-  for (const t of tags.filter((k) => !k.parentId)) walk(t, '');
-  return { path, order, tags };
-}
-const boot = (bento: Bento) => get<Boot>(bento, '/api/boot');
-const tagsOf = (bento: Bento, b: Boot): Tree => treeOf(bento.may('tags') ? b.tags : []);
-const tagged = (tree: Tree, id: string | null | undefined) => (id && tree.path.has(id) ? ` — ${tree.path.get(id)}` : '');
-
-/** The tag an agent means, with all the tags under it. */
-function tagArg(tree: Tree, said: unknown): Set<string> | null {
-  if (said === undefined) return null;
-  if (typeof said !== 'string' || !said.trim()) throw new ToolError('"tag" is the name of a tag, such as "Garden" or "Home › Garden".');
-  const low = said.trim().toLowerCase().replace(/\s*[>›/]\s*/g, ' › ');
-  const all = [...tree.path];
-  const hit = [all.filter(([, p]) => p.toLowerCase() === low), all.filter(([, p]) => p.toLowerCase().endsWith(` › ${low}`)), all.filter(([, p]) => p.toLowerCase().includes(low))].find((l) => l.length) ?? [];
-  if (hit.length !== 1 && !hit.every(([, p]) => p.startsWith(hit[0][1]))) throw new ToolError(`More than one tag fits "${line(said, 80)}": ${hit.map(([, p]) => p).join(', ')}.`);
-  if (!hit.length) throw new ToolError(`There is no tag "${line(said, 80)}". There are: ${all.map(([, p]) => p).join(', ')}.`);
-  const ids = new Set([hit[0][0]]);
-  for (const id of tree.order) if (ids.has(tree.tags.find((t) => t.id === id)?.parentId ?? '')) ids.add(id);
-  return ids;
 }
 
 // ---------- tasks ----------
@@ -174,31 +76,6 @@ function tasksOn(items: Item[], day: string, tree: Tree): string[] {
 }
 
 // ---------- events ----------
-
-const ROLES: Record<string, string> = { host: 'hosting', active: 'taking part', passive: 'only listening', ignore: 'need not be there' };
-
-/** The own events and the ones of the linked Google calendars on these days, and what went wrong. */
-async function eventsOf(bento: Bento, b: Boot, from: string, to: string): Promise<{ events: Event[]; wrong: string[] }> {
-  const { events } = await get<{ events: Event[] }>(bento, `/api/events?from=${from}&to=${to}`);
-  const wrong: string[] = [];
-  const clock = (bento.zone && clockOf(bento.zone)) || deviceClock;
-  const theirs = await Promise.all(
-    b.calendars.map(async (link) => {
-      const name = line(link.name, 80);
-      try {
-        const res = await bento.ask(`/api/calendars/${link.id}/feed`);
-        if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? 'could not be read');
-        return feedEvents(parseFeed(ICAL, near(await res.text(), from, to)), from, to, clock).map(
-          (e): Event => ({ ...e, id: e.key, tagId: b.eventTags[e.uid] ?? link.tagId, role: b.eventRoles[e.uid] ?? null, repeat: 'none', until: null, calendar: name }),
-        );
-      } catch (err) {
-        wrong.push(`The Google calendar "${name}" is missing here: ${err instanceof Error ? line(err.message, 200) : 'it could not be read'}.`);
-        return [];
-      }
-    }),
-  );
-  return { events: [...events, ...theirs.flat()], wrong };
-}
 
 function eventRow(e: Event, tree: Tree, noted: Set<string>, day: string): string {
   const time = e.start === null ? 'All day' : `${fmtTime(e.start)}–${e.end === 1440 ? '24:00' : fmtTime(e.end ?? e.start)}`;
@@ -683,4 +560,13 @@ const fitness: Make = (bento) => {
   );
 };
 
-export const readTools = (bento: Bento): Tool[] => [overview, week, search, events, notes, canvas, pictures, routines, fitness].map((make) => make(bento)).filter((t): t is Tool => !!t);
+/** What was changed, and by whom: for the agent that wants to take something back. */
+const changes: Make = (bento) =>
+  !bento.changes.length
+    ? null
+    : tool('read_changes', 'Changes by agents', 'What agents changed in Bento, the last first, with the id that undo_changes takes.', {}, [], async () => {
+        const list = (await bento.writer.list(60)).filter((c) => c.plugins.every((p) => bento.may(p))).slice(0, 20);
+        return say(list.length ? list.flatMap((c) => [`## ${c.id}, ${c.at.slice(0, 16).replace('T', ' ')} UTC, ${line(c.agent, 60)}${c.undone ? ' (undone)' : ''}`, c.what, '']) : ['Agents changed nothing yet.']);
+      });
+
+export const readTools = (bento: Bento): Tool[] => [overview, week, search, events, notes, canvas, pictures, routines, fitness, changes].map((make) => make(bento)).filter((t): t is Tool => !!t);

@@ -378,6 +378,23 @@ mod tests {
             assert!(said["isError"] == false && text.contains(has), "{name}: {text}");
         }
 
+        // It may change things once that is allowed, and all of it can be taken back.
+        assert_eq!(b.json("PUT", "/api/prefs", &[], json!({ "set": { "agents.change": true } })).0, 200);
+        let tasks = || b.json("GET", "/api/week?start=2026-06-01", &[], J::Null).1["items"].clone();
+        let before = tasks();
+        let changes = json!([{ "text": "Pack ☘", "day": "2026-06-05" }, { "text": "Boots", "day": "2026-06-05", "under": "Pack" }, { "task": "plants", "day": "2026-06-03", "state": "done", "move_to": "2026-06-04" }]);
+        let said = call("change_tasks", json!({ "changes": changes }));
+        assert_eq!(said["isError"], false, "{said}");
+        assert_eq!(tasks().as_array().unwrap().len(), 3);
+        assert_eq!(call("change_weekly_notes", json!({ "day": "2026-06-03", "changes": [{ "title": "Reef", "text": "- **calm** water" }] }))["isError"], false);
+        assert_eq!(call("change_tasks", json!({ "changes": [{ "text": "No", "day": "2026-06-05" }, { "task": "Nowhere", "day": "2026-06-05" }] }))["isError"], true);
+        for _ in 0..2 {
+            assert_eq!(call("undo_changes", json!({}))["isError"], false);
+        }
+        let strip = |l: &J| l.as_array().unwrap().iter().map(|i| (i["id"].clone(), i["day"].clone(), i["state"].clone())).collect::<Vec<_>>();
+        assert_eq!(strip(&tasks()), strip(&before));
+        assert_eq!(b.json("GET", "/api/week?start=2026-06-01", &[], J::Null).1["page"]["body"], "");
+
         let start = std::time::Instant::now();
         let said = call("read_pictures", json!({ "from": "reef" }));
         eprintln!("a picture of 300 KB: {} ms", start.elapsed().as_millis());

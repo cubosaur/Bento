@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react';
+import { onAgentChange } from '../../lib/agents';
 import { api, ApiError, type CalEvent } from '../../lib/api';
 import { addDays, mondayOf } from '../../lib/dates';
 import { onBack, overlay, own, pendingOf, queue, ready, Shadow } from '../../lib/outbox';
@@ -160,6 +161,13 @@ export const onOwnEvents = (fn: () => void): (() => void) => eventList.subscribe
 export const ownEventsOn = (day: string): CalEvent[] => eventsOn(eventList.value, day);
 /** Make the list right for a day, quietly: the page may be out of view for hours (reminders.ts). */
 export const refreshEvents = (day: string): Promise<void> => needEvents(day, day).catch(() => undefined);
+
+// An agent changed something: the days that are here are asked for again.
+onAgentChange(() => {
+  if (!evAt) return;
+  evAt = 1;
+  void needEvents(evLo, evHi).catch(() => undefined);
+});
 
 /** The events that can fall on the days from..to, and saving them. */
 export function useEvents(from: string, to: string) {

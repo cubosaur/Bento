@@ -6265,6 +6265,28 @@ button.cs-card:hover {
   color: var(--text-dim);
   overflow-wrap: anywhere;
 }
+/* What agents changed: one row for each time, a line between two of them. */
+.agent-changes {
+  display: flex;
+  flex-direction: column;
+}
+.agent-change {
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.agent-change + .agent-change {
+  border-top: 1px solid var(--border);
+}
+.agent-change:first-child {
+  padding-top: 2px;
+}
+.agent-right .seg {
+  margin: 0;
+}
+.agent-change.undone .set-text > span:not(.dim) {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
 /* An option with a switch: a line between two of them. */
 .set-switches {
   display: flex;

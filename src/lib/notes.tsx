@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '../components/Icon';
 import { TagChip } from '../components/TagPicker';
+import { onAgentChange } from './agents';
 import { api, ApiError, newId, type Note, type NoteKind } from './api';
 import { todayIso } from './dates';
 import { beforeLeave } from './desktop';
@@ -89,6 +90,29 @@ own('note:', {
     for (const kind of ['meeting', 'achievement'] as const) if (!note || note.kind === kind) inSeen(kind, id, note);
     for (const fn of noteSet) fn(id, note, true);
   },
+});
+
+// An agent changed something: the notes that are here are read again, and what is other shows.
+onAgentChange(() => {
+  for (const kind of seen.keys()) {
+    const asked = performance.now();
+    void api.notes(kind).then((data) => {
+      const waits = pendingOf('note:');
+      const free = (id: string) => !waits.has(id) && !noteChanges.newer(id, asked);
+      const here = new Map((seen.get(kind) ?? []).map((n) => [n.id, n]));
+      const show = (id: string, note: Note | null) => {
+        shadow.set(id, note);
+        inSeen(kind, id, note);
+        for (const fn of noteSet) fn(id, note, true);
+      };
+      for (const n of data.notes) {
+        const was = here.get(n.id);
+        here.delete(n.id);
+        if (free(n.id) && (!was || was.day !== n.day || was.title !== n.title || was.body !== n.body || was.tagId !== n.tagId)) show(n.id, n);
+      }
+      for (const id of here.keys()) if (free(id)) show(id, null);
+    }, () => undefined);
+  }
 });
 
 /** A text field that is as high as its text. `closes` (an achievement): Enter and Escape close

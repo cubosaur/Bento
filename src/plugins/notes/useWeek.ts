@@ -1,6 +1,8 @@
 import { learnTag } from '../../lib/tagMemory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pastWith, repeatsOn } from '../../../shared/series';
+import { changeItem, moveItem, prune, settle, versionsIn, type ItemChange } from '../../../shared/tasks';
+import { onAgentChange } from '../../lib/agents';
 import { api, ApiError, newId, type Item, type ItemState, type Rule, type Series, type WeekData, type WeekPage } from '../../lib/api';
 import { addDays, mondayOf, todayIso } from '../../lib/dates';
 import { beforeLeave } from '../../lib/desktop';
@@ -476,35 +478,6 @@ function fetchAhead(center: string, reach: number): void {
 }
 
 /** Loads one week and saves every change at once. Changes show on screen before the server answers. */
-/** A task with sub-tasks follows them (1.44): it is done when each of them is
- *  done or dropped (one done at least), and open again when one of them is open. `ids`: the tasks
- *  to look at, after a change of their sub-tasks (a tick, a new one, one more or one less). Gives
- *  the list with those tasks set, and the ones that changed. Not the other way round: a task that
- *  is opened by hand keeps its ticked sub-tasks. */
-function settle(all: Item[], ids: (string | null | undefined)[]): { list: Item[]; changed: Item[] } {
-  const changed: Item[] = [];
-  for (const id of new Set(ids)) {
-    const task = id ? all.find((i) => i.id === id) : undefined;
-    const subs = task ? all.filter((i) => i.parentId === task.id) : [];
-    if (!task || !subs.length) continue;
-    const state: ItemState = subs.some((i) => i.state === 'open') ? (task.state === 'done' ? 'open' : task.state) : subs.some((i) => i.state === 'done') ? 'done' : task.state;
-    if (state !== task.state) changed.push({ ...task, state });
-  }
-  if (!changed.length) return { list: all, changed };
-  const by = new Map(changed.map((i) => [i.id, i]));
-  return { list: all.map((i) => by.get(i.id) ?? i), changed };
-}
-
-/** A copy of a task (1.67) that has no sub-task any more goes away: it was made
- *  only to hold the sub-tasks that were moved to its day. `ids`: the tasks a sub-task left. Gives
- *  the list without them, and the ones that went. A task of its own always stays. */
-function prune(all: Item[], ids: (string | null | undefined)[]): { list: Item[]; gone: Item[] } {
-  const gone = all.filter((t) => ids.includes(t.id) && t.copyOf && !t.parentId && !all.some((i) => i.parentId === t.id));
-  if (!gone.length) return { list: all, gone };
-  const out = new Set(gone.map((i) => i.id));
-  return { list: all.filter((i) => !out.has(i.id)), gone };
-}
-
 /** Delete an item on the server. */
 function dropItem(id: string, was?: Item | null): void {
   wentAway(was);
@@ -518,8 +491,6 @@ function saveItem(item: Item, spread = false, also: string[] = []): void {
   if (item.id !== `${item.seriesId}-${item.day}`) wentAway(item);
   void queue(`item:${item.id}`, { path: `/api/items/${item.id}`, body: spread ? { ...item, spread } : item, before: shadow.next(item) }, (ok) => done.forEach((d) => d(ok)));
 }
-
-type ItemChange = Partial<Pick<Item, 'text' | 'state' | 'parentId' | 'sort' | 'day' | 'tagId'>>;
 
 /** Put tasks as they were (Undo) or as they became (Redo), 1.57: each id to its version, or away
  *  (null), in whatever week of the memory it is or goes, and saved. `spreadId`: the task whose
@@ -552,9 +523,6 @@ function setItemsTo(versions: Map<string, Item | null>, spreadId?: string): void
   }
 }
 
-/** The versions of these tasks in a list (null: not in it). */
-const versionsIn = (ids: Iterable<string>, list: Item[]) => new Map([...new Set(ids)].map((id) => [id, list.find((i) => i.id === id) ?? null] as const));
-
 /** A change of tasks, as one part of a step of Undo (lib/undo.ts): the versions before and after. */
 function rememberItems(label: string, before: Map<string, Item | null>, after: Map<string, Item | null>, spreadId?: string): void {
   if ([...after].every(([id, v]) => JSON.stringify(v) === JSON.stringify(before.get(id) ?? null))) return;
@@ -568,41 +536,6 @@ function itemLabel(item: Item, change: ItemChange): string {
   if (change.text !== undefined && change.text !== item.text) return 'edit';
   if (change.tagId !== undefined && change.tagId !== item.tagId) return 'tag';
   return 'move';
-}
-
-/** What a change of one item makes of the items of its week: the item itself (`next`), the other
- *  items that change with it (`others`: its sub-tasks, the task it is under), and the list. The
- *  page of the week uses it (`update`), and a tick from outside it (`setItemState`). */
-function changeItem(all: Item[], series: Series[], id: string, change: ItemChange): { item: Item; next: Item; list: Item[]; spread: boolean; also: string[]; others: Item[]; gone: Item[] } | null {
-  const item = all.find((i) => i.id === id);
-  if (!item) return null;
-  const next = { ...item, ...change };
-  // A sub-item takes the tag of its task when it becomes one (1.42).
-  if (change.parentId && change.parentId !== item.parentId && change.tagId === undefined) next.tagId = all.find((i) => i.id === change.parentId)?.tagId ?? next.tagId;
-  // A repeating task: its new text or tag is also for the open tasks after it (the Worker
-  // does the same to the ones of other weeks).
-  const spread = !!item.seriesId && series.some((s) => s.id === item.seriesId) && (next.text !== item.text || next.tagId !== item.tagId);
-  const later = (i: Item) => spread && i.seriesId === item.seriesId && i.day > item.day && i.state === 'open';
-  const also = all.filter(later).map((i) => i.id);
-  // The sub-items of a task that gets another tag follow it, unless they had a tag of their own.
-  const follows = (i: Item) => next.tagId !== item.tagId && !next.parentId && i.parentId === id && (i.tagId === item.tagId || i.tagId === null);
-  // A task that is ticked ticks its open sub-tasks too (1.44; the dropped ones stay dropped).
-  const ticks = (i: Item) => next.state === 'done' && item.state !== 'done' && !next.parentId && i.parentId === id && i.state === 'open';
-  const kids: Item[] = [];
-  const list = all.map((i) => {
-    if (i.id === id) return next;
-    if (later(i)) return { ...i, text: next.text, tagId: next.tagId };
-    if (!follows(i) && !ticks(i)) return i;
-    const to = { ...i, tagId: follows(i) ? next.tagId : i.tagId, state: ticks(i) ? ('done' as const) : i.state };
-    kids.push(to);
-    return to;
-  });
-  // A sub-task that is ticked, opened, dropped, or put under another task: its task follows.
-  const s = next.state !== item.state || next.parentId !== item.parentId ? settle(list, [item.parentId, next.parentId]) : { list, changed: [] };
-  // A sub-task that left a copy of a task (Shift+Tab): the copy goes when it is empty (1.67).
-  const p = next.parentId !== item.parentId ? prune(s.list, [item.parentId]) : { list: s.list, gone: [] };
-  const out = new Set(p.gone.map((i) => i.id));
-  return { item, next, list: p.list, spread, also, others: [...kids, ...s.changed].filter((i) => !out.has(i.id)), gone: p.gone };
 }
 
 /** Tick or open a task from outside the page of the week (lib/widget.ts: a tick in a widget of
@@ -653,12 +586,15 @@ async function applyRepeat(id: string, day: string, sid: string, rule: Rule | nu
   const shown = weekOnPage?.();
   if (shown && shown >= from) await ask(shown, true).catch(() => undefined);
 }
-// What waited is at the server now: what it made of it shows.
-onBack(() => {
+/** The weeks are asked for again: the one on the page now, the others when they are opened. */
+function readAgain(): void {
   for (const m of weeks.values()) m.at = 0;
   const shown = weekOnPage?.();
   if (shown) window.setTimeout(() => void settledAll().then(() => ask(shown, true)).catch(() => undefined), 300);
-});
+}
+// What waited is at the server now: what it made of it shows. And what an agent changed.
+onBack(readAgain);
+onAgentChange(readAgain);
 const settledAll = async (): Promise<void> => {
   for (const end = Date.now() + 20_000; Date.now() < end && (unsaved('item:') || unsaved('series:')); ) await new Promise((r) => setTimeout(r, 200));
 };
@@ -902,60 +838,22 @@ export function useWeek(start: string) {
   const moveToDay = useCallback(
     (id: string, day: string) => {
       const all = itemsRef.current;
-      const item = all.find((i) => i.id === id);
-      if (!item || item.day === day) return;
       // A day of another week: its items are here only when that week is in memory.
       const shown = day >= startRef.current && day <= addDays(startRef.current, 6);
       const there = shown ? all : weeks.get(mondayOf(day))?.ready ? weeks.get(mondayOf(day))!.items : null;
-      const tops = there?.filter((i) => i.day === day && !i.parentId) ?? [];
-      // At the end of that day; a day not in memory: a number that is after all its tasks.
-      const last = there ? tops.reduce((m, i) => Math.max(m, i.sort), 0) : 1e6 + (Math.floor(Date.now() / 1000) % 1e6);
-      const parent = item.parentId ? all.find((i) => i.id === item.parentId) : undefined;
-      /** The task the sub-task goes under on that day: one with the text of its task, or a copy. */
-      let under: Item | null = null;
-      let copy: Item | null = null;
-      if (parent) {
-        under = tops.find((i) => i.text.trim() === parent.text.trim()) ?? null;
-        if (!under) {
-          copy = { id: newId(), day, text: parent.text, state: 'open', parentId: null, sort: last + 1, tagId: parent.tagId, seriesId: null, copyOf: parent.copyOf ?? parent.id };
-          under = copy;
-        }
-      }
-      const subSort = under ? (there ?? []).filter((i) => i.parentId === under!.id).reduce((m, i) => Math.max(m, i.sort), 0) + 1 : 0;
-      const moved = all.map((i) => (i.id === id ? { ...i, day, parentId: under?.id ?? null, sort: under ? subSort : last + 1 } : i.parentId === id ? { ...i, day } : i));
-      if (copy && shown) moved.push(copy);
-      // A sub-task that leaves: its task follows the ones that stay; the task it comes under
-      // follows it (a copy is done when the sub-task is).
-      const s0 = settle(moved, [item.parentId, shown ? under?.id : null]);
-      // The copy it leaves, when it was its last sub-task: away.
-      const p = prune(s0.list, [item.parentId]);
-      const out = new Set(p.gone.map((i) => i.id));
-      const s = { list: p.list, changed: s0.changed.filter((i) => !out.has(i.id)) };
-      const group = s.list.filter((i) => i.id === id || i.parentId === id);
-      /** The task it comes under, when that is on a day of another week: as it is after the move. */
-      let away: Item | null = null;
-      if (under && !shown) {
-        const kids = [...(there ?? []).filter((i) => i.parentId === under!.id && i.id !== id), ...group.filter((i) => i.id === id)];
-        const t = settle([under, ...kids], [under.id]);
-        away = t.changed[0] ?? (copy ? copy : null);
-      }
-      const ids = [...group.map((i) => i.id), ...s.changed.map((i) => i.id), ...(copy ? [copy.id] : []), ...out];
-      const before = versionsIn(ids, all);
-      const after = versionsIn(ids, s.list);
-      if (away) {
-        before.set(away.id, copy ? null : under);
-        after.set(away.id, away);
-      }
-      rememberItems('move', before, after);
+      const m = moveItem(all, there, shown, id, day, newId);
+      if (!m) return;
+      const { group, copy, away } = m;
+      rememberItems('move', m.before, m.after);
       // Moving to another week: remove the moved task and its sub-tasks from this week's list so
       // no ghost copies stay in memory or in the copy of this week.
       const movedIds = shown ? null : new Set(group.map((i) => i.id));
-      setItems(movedIds ? s.list.filter((i) => !movedIds.has(i.id)) : s.list);
-      const toSave = new Map([...group, ...s.changed].map((i) => [i.id, i]));
-      if (copy && shown && !toSave.has(copy.id)) toSave.set(copy.id, s.list.find((i) => i.id === copy!.id)!);
+      setItems(movedIds ? m.list.filter((i) => !movedIds.has(i.id)) : m.list);
+      const toSave = new Map([...group, ...m.changed].map((i) => [i.id, i]));
+      if (copy && shown && !toSave.has(copy.id)) toSave.set(copy.id, m.list.find((i) => i.id === copy.id)!);
       if (away) toSave.set(away.id, away);
       for (const i of toSave.values()) save(i);
-      for (const i of p.gone) dropItem(i.id);
+      for (const i of m.gone) dropItem(i.id);
       if (!shown) toOtherWeek(away ? [away, ...group] : group);
     },
     [save, setItems, toOtherWeek],

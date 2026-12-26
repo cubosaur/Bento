@@ -159,8 +159,9 @@ export async function bootFromServer(): Promise<Boot> {
  *  not reached the server. Until 1.76 they were read only at the start: a window that stayed
  *  open for days (in the tray) did not see what the phone changed, and wrote its old lists back
  *  over it with the next change. */
-export async function bootAgain(): Promise<void> {
-  if (reading || !booted || (readAt > 0 && Date.now() - readAt < AGAIN_MS)) return;
+/** `now`: also when they were read a moment ago (an agent changed something). */
+export async function bootAgain(now = false): Promise<void> {
+  if (reading || !booted || (!now && readAt > 0 && Date.now() - readAt < AGAIN_MS)) return;
   reading = true;
   readAt = Date.now();
   const asked = new Map(lists.map((l) => [l.key, l.get() as unknown]));

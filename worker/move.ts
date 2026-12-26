@@ -33,6 +33,7 @@ export const TABLES: Record<string, number> = {
   canvas_items: 200,
   canvas_tray: 200,
   edits: 400,
+  agent_changes: 40,
 };
 /** What belongs to one server alone. */
 const NOT = new Set(['home', 'seal', 'last_backup']);

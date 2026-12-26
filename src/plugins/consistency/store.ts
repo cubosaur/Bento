@@ -1,3 +1,4 @@
+import { onAgentChange } from '../../lib/agents';
 import { call, newId } from '../../lib/api';
 import { todayIso } from '../../lib/dates';
 import { own, pendingOf, queue, ready, Shadow } from '../../lib/outbox';
@@ -126,6 +127,8 @@ export async function load(): Promise<void> {
     reading = false;
   }
 }
+
+onAgentChange(() => void (state.value === 'ready' && load()));
 
 // ---------- changes ----------
 

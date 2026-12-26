@@ -2,9 +2,10 @@
 
 One section for each day, newest first. Each change shows the version it came with (for example `2.0`), the newest version first. Labels: `NEW` a new feature, `IMPROVED` a feature that works better, `FIXED` a problem that is gone. Each line is short: what changed, in a few plain words. A change only for the desktop or only for Android says so after its version (`Desktop`, `Android`).
 
-## 26 December 2026 - Version 2.7
+## 26 December 2026 - Version 2.8
 
 `NEW`
+- `2.8` **Claude can change things in your Bento, if you let it.** Tasks, notes, events, tags and routines. Settings, Agents lists every change, with Undo.
 - `2.7` **Claude can read your Bento, if you let it.** With a server of your own: Settings, Agents. Never the journal, Health or a locked canvas.
 
 `IMPROVED`

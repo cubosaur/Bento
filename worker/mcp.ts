@@ -21,6 +21,8 @@ export interface Tool {
   input: { type: 'object'; properties: Record<string, object>; required?: string[]; additionalProperties: false };
   /** Changes nothing. */
   reads: boolean;
+  /** Takes something away: the person is asked each time, whatever they allowed before. */
+  deletes?: boolean;
   run(args: Record<string, unknown>): Promise<Content[]>;
 }
 
@@ -54,7 +56,8 @@ function plain(value: string | null): string | null {
   }
 }
 
-export async function handleMcp(request: Request, talk: () => Promise<Talk>): Promise<Response> {
+/** `talk` is given the name the agent calls itself, when it says one. */
+export async function handleMcp(request: Request, talk: (agent: string) => Promise<Talk>): Promise<Response> {
     // A page of another site, open in the browser of the person, must not talk to this one.
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== new URL(request.url).origin) return nothing(403);
@@ -95,7 +98,7 @@ export async function handleMcp(request: Request, talk: () => Promise<Talk>): Pr
     if (wrong) return fail(400, -32020, `Header mismatch: ${wrong} is missing or is not what the body says`);
   }
 
-  const { version, instructions, tools } = await talk();
+  const { version, instructions, tools } = await talk(String((meta[`${META}clientInfo`] as { name?: unknown } | undefined)?.name ?? '').slice(0, 60));
   const me = { name: 'bento', title: 'Bento', version };
   /** What an answer of today has more than one of before. `keep`: how long it may be kept (ms). */
   const give = (result: object, keep?: number) =>
@@ -108,7 +111,7 @@ export async function handleMcp(request: Request, talk: () => Promise<Talk>): Pr
   }
   if (method === 'ping' && !modern) return give({});
   if (method === 'tools/list') {
-    return give({ tools: tools.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { title: t.title, readOnlyHint: t.reads, openWorldHint: false } })) }, 60_000);
+    return give({ tools: tools.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.input, annotations: { title: t.title, readOnlyHint: t.reads, ...(t.reads ? {} : { destructiveHint: !!t.deletes }), openWorldHint: false }, ...(t.deletes ? { _meta: { 'anthropic/requiresUserInteraction': true } } : {}) })) }, 60_000);
   }
   if (method === 'tools/call') {
     const tool = tools.find((t) => t.name === params.name);
