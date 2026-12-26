@@ -52,7 +52,7 @@ It has the connection, and a skill that says how to work with Bento well. Take i
 /plugin install bento@bento
 ```
 
-It asks for two things, both from **Settings › Agents**:
+It asks for two things, both from **Settings › Agents** (if it does not ask: `/plugin configure bento@bento`):
 
 | | On this PC | On your own server |
 | --- | --- | --- |
