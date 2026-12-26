@@ -8,7 +8,7 @@ import type { PageProps } from '../../lib/plugins';
 import { useSignal } from '../../lib/signal';
 import { undoChoice } from '../../lib/undo';
 import { Line } from './Line';
-import { firstDay, summary } from './stats';
+import { firstDay, summary } from '../../../shared/routines';
 import { addRoutine, changeRoutine, data, deleteRoutine, doneIn, listOf, load, marksOf, MOST_TIMES, moveRoutine, setMark, state, type Cadence, type Data, type Routine } from './store';
 import { inPage } from '../../lib/zoom';
 

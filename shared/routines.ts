@@ -1,7 +1,50 @@
-import { addDays, daysBetween } from '../../lib/dates';
-import { marksOf, periodOf, type Cadence, type Data, type Marks, type Routine } from './store';
+import { addDays, daysBetween, mondayOf } from './dates';
 
-/* What the page says about the days: how much of a day was done (its ring and its point in the line
+/* The routines of Consistency and what their numbers mean. The page and the server share this file. */
+
+export type Cadence = 'day' | 'week' | 'month';
+
+export interface Routine {
+  id: string;
+  name: string;
+  /** Every day, or `times` times a week or a month. */
+  cadence: Cadence;
+  times: number;
+  sort: number;
+  /** The day it was made: it counts from there (or from the first day that was marked). */
+  first: string;
+  /** The day it was deleted (null: it is there). The days before keep what was done then, so a
+   *  delete does not change the streak that was. */
+  until: string | null;
+}
+
+/** 1 done, 2 a rest day (the day counts without this routine). */
+export type Mark = 1 | 2;
+export type Marks = ReadonlyMap<string, Mark>;
+
+export interface Data {
+  routines: Routine[];
+  /** By routine, then by day. */
+  marks: ReadonlyMap<string, Marks>;
+  /** A day counts for the streak from this share of its daily routines on, in percent. */
+  target: number;
+}
+
+const NO_MARKS: Marks = new Map();
+export const marksOf = (d: Data, id: string): Marks => d.marks.get(id) ?? NO_MARKS;
+
+/** The first day of the week or the month that a day is in (of a daily routine: the day). */
+export const periodOf = (cadence: Cadence, day: string): string => (cadence === 'day' ? day : cadence === 'week' ? mondayOf(day) : `${day.slice(0, 7)}-01`);
+
+/** The days a routine was done in the period (day, week, month) that this day is in, the last one last. */
+export function doneIn(d: Data, r: Routine, day: string): string[] {
+  const from = periodOf(r.cadence, day);
+  const out: string[] = [];
+  for (const [at, mark] of marksOf(d, r.id)) if (mark === 1 && periodOf(r.cadence, at) === from) out.push(at);
+  return out.sort();
+}
+
+/* What Bento says about the days: how much of a day was done (its ring and its point in the line
  * of Consistency), and the streak. Both the ring and the line count all routines, the weekly and the
  * monthly ones with a small weight; the streak counts only the daily ones. */
 
@@ -47,14 +90,14 @@ function dailyOf(list: Daily[], day: string, begin: string): { all: number; done
  *  how much of that is done. Null: it was not there that day. */
 type Spread = (day: string) => { weight: number; paid: number; ticked: boolean } | null;
 
-/** A weekly or a monthly routine, spread over the days of its week or month (twice
- *  a month is 2/30 of a daily routine on each day). Each tick is worth as much as a tick of a daily
- *  one: three times a week, it pays for 7/3 days. It pays for its own day first, then for the days
- *  of the week from the first one on, so in a week that is full every day is paid. */
 /** The first day of the week or the month after the one that starts on `from`. (The 28th and four
  *  days are always in the next month.) */
 const nextOf = (cadence: Cadence, from: string): string => (cadence === 'week' ? addDays(from, 7) : `${addDays(`${from.slice(0, 8)}28`, 4).slice(0, 8)}01`);
 
+/** A weekly or a monthly routine, spread over the days of its week or month (twice
+ *  a month is 2/30 of a daily routine on each day). Each tick is worth as much as a tick of a daily
+ *  one: three times a week, it pays for 7/3 days. It pays for its own day first, then for the days
+ *  of the week from the first one on, so in a week that is full every day is paid. */
 function spread(r: Routine, marks: Marks): Spread {
   const periods = new Map<string, { weight: number; paid: Map<string, number> }>();
   const period = (from: string) => {

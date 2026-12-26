@@ -8,8 +8,8 @@ Bento is one page (React, `src/`), one server (`worker/`) and two apps around th
 | --- | --- |
 | `src/` | The page. `App.tsx` is the frame, `lib/` what is shared, `components/` what is drawn in more than one place |
 | `src/plugins/<id>/` | One folder for each tab. `index.tsx` says what the plugin has (`src/lib/plugins.tsx`: `Plugin`) |
-| `worker/` | The server: `index.ts` has every route, `merge.ts` puts two devices together, `move.ts` moves the data |
-| `shared/` | Used by the page and the server |
+| `worker/` | The server: `index.ts` has every route, `merge.ts` puts two devices together, `move.ts` moves the data. `agents.ts`, `agentRead.ts` and `mcp.ts` are the door for agents (`/mcp`): what they can read, as tools |
+| `shared/` | Used by the page and the server: dates, events, calendar files, routines, measures of Fitness |
 | `migrations/` | The tables, one file for each change. A file that is out never changes |
 | `desktop/` | The Windows app (Tauri). `src/local/` runs `worker/` on the PC, on a SQLite file |
 | `android/` | The Android app (Tauri and Kotlin) |
@@ -34,6 +34,8 @@ Look at a change of the page at 1280 × 800 and at 375 × 780, dark and light.
 - A setting is one for all devices: `synced` (`src/lib/prefs.ts`). Only a view (what is folded or open) stays on the device.
 - The journal, Health and locked canvases are never on the device, in a log, in a hint or in `/api/boot`. A route that gives them asks for the key of the lock first.
 - Every change a person makes is a step of Undo (`src/lib/undo.ts`).
+- What Bento works out from the data (on which days an event is, what a streak is) is in `shared/`: the page and the door for agents must say the same.
+- An agent asks the routes of the page, without the key of any lock (`worker/agents.ts`). What it may never see is not a tool there.
 
 **Plugins**
 - A plugin imports nothing of another plugin, and shared code imports no plugin. What one needs of another is a slot or a service, and must work when the other is off.

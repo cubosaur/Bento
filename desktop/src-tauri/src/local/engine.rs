@@ -9,6 +9,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
 use rquickjs::{Array, ArrayBuffer, Context, Ctx, Exception, Function, IntoJs, Object, Runtime, Value};
 
 use super::store::Store;
@@ -194,6 +195,7 @@ fn give(ctx: &Ctx, store: Arc<Store>, answer: Rc<RefCell<Option<Answer>>>) -> rq
             Err(e) => no(&ctx, e),
         }
     });
+    say!("base64", |v: Value<'_>| base64::engine::general_purpose::STANDARD.encode(bytes(&v)));
     say!("uuid", crypto::uuid);
     say!("random", |n: usize| -> Buf { Buf(crypto::random(n)) });
     say!("sha256", |v: Value<'_>| -> Buf { Buf(crypto::sha256(&bytes(&v))) });
@@ -232,6 +234,9 @@ fn give(ctx: &Ctx, store: Arc<Store>, answer: Rc<RefCell<Option<Answer>>>) -> rq
     say!("putFile", move |ctx: Ctx<'_>, key: String, v: Value<'_>, kind: String| -> Out<()> { s.put_file(&key, &bytes(&v), &kind).or_else(|e| no(&ctx, e)) });
     let s = store.clone();
     say!("findFile", move |key: String| s.find_file(&key).map(|(_, kind)| kind));
+    // (A picture goes to a page without the code: "answer". Only an agent gets one through it.)
+    let s = store.clone();
+    say!("readFile", move |ctx: Ctx<'_>, key: String| -> Out<Buf> { s.find_file(&key).and_then(|(f, _)| std::fs::read(f).ok()).map(Buf).ok_or("no such file").or_else(|e| no(&ctx, e)) });
     let s = store.clone();
     say!("files", move || s.files());
     let s = store.clone();
@@ -334,5 +339,50 @@ mod tests {
         b.0.clock("0 3 * * *").unwrap();
         assert_eq!(super::super::store::copies(&b.2.0).len(), 1);
         assert!(!b.1.copy_is_due());
+    }
+
+    /// An agent asks (worker/agents.ts): not before it is let in, then the tools, and a picture.
+    #[test]
+    fn an_agent_asks() {
+        let b = Here::new("agent");
+        let picture: Vec<u8> = (0..300_000u32).map(|n| (n * 7 % 251) as u8).collect();
+        assert_eq!(b.ask("PUT", "/api/media/pic-m", &[("Content-Type", "image/webp")], picture.clone()).status, 200);
+        assert_eq!(b.json("PUT", "/api/canvas/boards/one", &[], json!({ "name": "Reef ☘" })).0, 200);
+        let thing = json!({ "id": "a", "type": "image", "x": 0, "y": 0, "w": 300, "h": 200, "z": "a0", "asset": "pic", "nw": 3000, "nh": 2000 });
+        assert_eq!(b.json("PUT", "/api/canvas/boards/one/items", &[], json!({ "set": [thing], "del": [] })).0, 200);
+
+        let call = |name: &str, args: J| {
+            let meta = json!({ "io.modelcontextprotocol/protocolVersion": "2026-07-28" });
+            let headers = [("MCP-Protocol-Version", "2026-07-28"), ("Mcp-Method", "tools/call"), ("Mcp-Name", name)];
+            let (status, said) = b.json("POST", "/mcp", &headers, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args, "_meta": meta } }));
+            assert_eq!(status, 200, "{said}");
+            said["result"].clone()
+        };
+        let (_, shut) = b.json("POST", "/mcp", &[], json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+        assert_eq!(shut["result"]["tools"], json!([]), "{shut}");
+        assert_eq!(b.json("PUT", "/api/prefs", &[], json!({ "set": { "agents.on": true, "agents.zone": "Asia/Tokyo" } })).0, 200);
+        let task = json!({ "day": "2026-06-03", "text": "Water the plants ☘", "state": "open", "parentId": null, "sort": 1.5, "tagId": null });
+        assert_eq!(b.json("PUT", "/api/items/one", &[], task).0, 200);
+        for (name, args, has) in [
+            ("read_overview", json!({}), "Reef ☘"),
+            ("read_week", json!({ "day": "2026-06-04" }), "# Week 23, 1–7 June 2026\n\n## Monday 1 June\nNothing.\n\n## Tuesday 2 June\nNothing.\n\n## Wednesday 3 June\nTasks:\n- [ ] Water the plants ☘"),
+            ("read_search", json!({ "text": "PLANTS" }), "- 2026-06-03 [ ] Water the plants ☘"),
+            ("read_events", json!({ "from": "2026-06-01" }), "None."),
+            ("read_notes", json!({ "kind": "meetings" }), "No meetings there."),
+            ("read_routines", json!({}), "There are none."),
+            ("read_fitness", json!({}), "There is no data for these days."),
+            ("read_canvas", json!({ "canvas": "reef" }), "- picture a (3000 × 2000 px)"),
+        ] {
+            let said = call(name, args);
+            let text = said["content"][0]["text"].as_str().unwrap();
+            assert!(said["isError"] == false && text.contains(has), "{name}: {text}");
+        }
+
+        let start = std::time::Instant::now();
+        let said = call("read_pictures", json!({ "from": "reef" }));
+        eprintln!("a picture of 300 KB: {} ms", start.elapsed().as_millis());
+        assert_eq!((said["isError"].as_bool(), said["content"][2]["mimeType"].as_str()), (Some(false), Some("image/webp")), "{said}");
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(said["content"][2]["data"].as_str().unwrap()).unwrap(), picture);
+        assert_eq!(b.ask("GET", "/mcp", &[], vec![]).status, 405);
     }
 }

@@ -40,5 +40,8 @@
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",
     "ACCESS_ALLOWED_EMAILS": ""
+    // Agents (docs/own-server.md): the address where they ask, and the AUD tag of its own application.
+    // "AGENTS_HOST": "bento-agents.example.com",
+    // "ACCESS_AUD_AGENTS": ""
   }
 }

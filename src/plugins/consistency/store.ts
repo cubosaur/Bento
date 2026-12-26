@@ -1,52 +1,25 @@
 import { call, newId } from '../../lib/api';
-import { mondayOf, todayIso } from '../../lib/dates';
+import { todayIso } from '../../lib/dates';
 import { own, pendingOf, queue, ready, Shadow } from '../../lib/outbox';
 import { Signal } from '../../lib/signal';
 import { Changes, copyGet, copyPut } from '../../lib/store';
 import { remember } from '../../lib/undo';
+import { doneIn, marksOf, periodOf, type Cadence, type Data, type Mark, type Routine } from '../../../shared/routines';
+
+export { doneIn, marksOf, periodOf, type Cadence, type Data, type Mark, type Routine };
 
 /* The routines and what was done of them (worker/index.ts: consistency; tables `routines` and
  * `routine_marks`). All of it is in memory, with a copy on the device (lib/store.ts): the copy
  * shows at once, then what the server says, except what changed here since. Every change is saved
- * at once and is a step of Undo. What the page makes of it (the streak, the line) is stats.ts. */
-
-export type Cadence = 'day' | 'week' | 'month';
-
-export interface Routine {
-  id: string;
-  name: string;
-  /** Every day, or `times` times a week or a month. */
-  cadence: Cadence;
-  times: number;
-  sort: number;
-  /** The day it was made: it counts from there (or from the first day that was marked). */
-  first: string;
-  /** The day it was deleted (null: it is there). The days before keep what was done then, so a
-   *  delete does not change the streak that was. */
-  until: string | null;
-}
-
-/** 1 done, 2 a rest day (the day counts without this routine). */
-export type Mark = 1 | 2;
-export type Marks = ReadonlyMap<string, Mark>;
-
-export interface Data {
-  routines: Routine[];
-  /** By routine, then by day. */
-  marks: ReadonlyMap<string, Marks>;
-  /** A day counts for the streak from this share of its daily routines on, in percent. */
-  target: number;
-}
+ * at once and is a step of Undo. What the page makes of it (the streak, the line) is in shared/routines.ts. */
 
 export const data = new Signal<Data>({ routines: [], marks: new Map(), target: 75 });
 /** 'loading' until the copy or the server gave the routines; 'error': neither did. */
 export const state = new Signal<'loading' | 'ready' | 'error'>('loading');
 
 const COPY = 'routines';
-const NO_MARKS: Marks = new Map();
 const changes = new Changes();
 
-export const marksOf = (d: Data, id: string): Marks => d.marks.get(id) ?? NO_MARKS;
 const find = (id: string) => data.value.routines.find((r) => r.id === id);
 
 let copyTimer = 0;
@@ -216,17 +189,6 @@ export function setMark(id: string, day: string, mark: Mark | null): void {
   putMark(id, day, mark);
   const label = mark === 2 || (!mark && before === 2) ? 'rest day' : 'tick';
   remember(label, () => putMark(id, day, before), () => putMark(id, day, mark));
-}
-
-/** The first day of the week or the month that a day is in (of a daily routine: the day). */
-export const periodOf = (cadence: Cadence, day: string): string => (cadence === 'day' ? day : cadence === 'week' ? mondayOf(day) : `${day.slice(0, 7)}-01`);
-
-/** The days a routine was done in the period (day, week, month) that this day is in, the last one last. */
-export function doneIn(d: Data, r: Routine, day: string): string[] {
-  const from = periodOf(r.cadence, day);
-  const out: string[] = [];
-  for (const [at, mark] of marksOf(d, r.id)) if (mark === 1 && periodOf(r.cadence, at) === from) out.push(at);
-  return out.sort();
 }
 
 /** The share of a day that counts for the streak (Settings), for all devices. */

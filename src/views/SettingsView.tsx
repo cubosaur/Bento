@@ -3,10 +3,12 @@ import { Icon } from '../components/Icon';
 import { Logo } from '../components/Logo';
 import { APP_VERSION, checkForUpdateNow, nudgeUpdate, shortVersion } from '../components/Panels';
 import { Choice, OptionRow, SwitchRow } from '../components/SettingsKit';
+import { agentsAt } from '../lib/agents';
 import { api } from '../lib/api';
 import { email, TOUCH_DEVICE } from '../lib/app';
 import { hosting, isOnPc } from '../lib/hosting';
 import { GITHUB, LICENCE, REPORT, WINDOWS_APP } from '../lib/links';
+import { AgentsSettings } from './AgentsSettings';
 import { HostingSettings } from './HostingSettings';
 import { desktop, desktopPrefs, dismissDesktopPrompt, onWindows, setDesktopPref, type DesktopPrefs } from '../lib/desktop';
 import { contrastPref, motionPref, newTabLook, setContrast, setMotion, setNewTabLook, setTextSize, setTheme, textSize, themePref, type ContrastPref, type MotionPref, type NewTabLook, type TextSize, type ThemePref } from '../lib/look';
@@ -204,13 +206,14 @@ function UpdateSwitches() {
   );
 }
 
-type Cat = 'startup' | 'hosting' | 'app' | 'plugins' | 'notifications' | 'look' | 'access' | 'data' | 'about';
+type Cat = 'startup' | 'hosting' | 'app' | 'plugins' | 'notifications' | 'agents' | 'look' | 'access' | 'data' | 'about';
 const CAT_KEY = 'hq.settings';
 
 export function SettingsView({ mobile, onWhatsNew }: { mobile: boolean; onWhatsNew: () => void }) {
   const who = useSignal(email);
   const [backup, setBackup] = useState<string | null>(null);
   const offer = !desktop && onWindows;
+  const agents = useSignal(agentsAt);
   /** The plugins that are on and tell something at a time (lib/plugins.tsx: notifications). */
   const tells = canNotify && usePlugins().shown.some((p) => p.notifications?.length);
   // The categories of Settings. Each new option goes into the category it belongs to; a new
@@ -224,6 +227,8 @@ export function SettingsView({ mobile, onWhatsNew }: { mobile: boolean; onWhatsN
     { id: 'plugins', label: 'Plugins', icon: 'plugin' },
     // What the plugins tell at a time, each under its name (only while one of them has something).
     ...(tells ? [{ id: 'notifications' as const, label: 'Notifications', icon: 'bell' }] : []),
+    // Claude Code and others (only where the server has a door for them).
+    ...(agents ? [{ id: 'agents' as const, label: 'Agents', icon: 'agents' }] : []),
     { id: 'look', label: 'Appearance', icon: 'look' },
     { id: 'access', label: 'Accessibility', icon: 'access' },
     { id: 'data', label: 'Data', icon: 'database' },
@@ -302,6 +307,8 @@ export function SettingsView({ mobile, onWhatsNew }: { mobile: boolean; onWhatsN
         {cat === 'plugins' && <PluginsSettings mobile={mobile} />}
 
         {cat === 'notifications' && <NotificationsSettings />}
+
+        {cat === 'agents' && <AgentsSettings />}
 
         {cat === 'look' && cards(<LookCard />)}
 

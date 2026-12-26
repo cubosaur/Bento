@@ -6256,6 +6256,15 @@ button.cs-card:hover {
 .setv .seg.set-tabs svg {
   flex: none;
 }
+/* A command to copy (Agents). */
+.set-code {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
 /* An option with a switch: a line between two of them. */
 .set-switches {
   display: flex;

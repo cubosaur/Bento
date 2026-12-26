@@ -38,6 +38,16 @@ Bento also runs on [Cloudflare](https://www.cloudflare.com), so no PC has to be 
 
 6. In Bento, pick **On my own server** and type the address.
 
+## Agents
+
+Claude Code and other agents can read your Bento, if you let them. They get an address of their own, where nothing else is.
+
+1. In the Zero Trust dashboard, add a second self-hosted application for that address (for example `bento-agents.example.com`), with the same policy. Under Advanced settings turn on **Managed OAuth**, **Allow localhost clients** and **Allow loopback clients**. Note its AUD tag.
+2. In `private/wrangler.jsonc`, add the address to `routes`, and to `vars`: `AGENTS_HOST` (the address) and `ACCESS_AUD_AGENTS` (the tag). Then `npm run deploy`.
+3. In Bento: **Settings › Agents**. It shows the command for Claude Code, and what agents see. They never see the journal, Health or a locked canvas.
+
+What an agent reads goes to the company behind it.
+
 **A new version:** `git pull`, `npm install`, `npm run db:migrate`, `npm run deploy`. Do this before you update the apps.
 
 The server lets in only the email addresses in `vars`. Without them it lets in nobody.

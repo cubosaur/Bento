@@ -2,6 +2,17 @@
 
 One section for each day, newest first. Each change shows the version it came with (for example `2.0`), the newest version first. Labels: `NEW` a new feature, `IMPROVED` a feature that works better, `FIXED` a problem that is gone. Each line is short: what changed, in a few plain words. A change only for the desktop or only for Android says so after its version (`Desktop`, `Android`).
 
+## 26 December 2026 - Version 2.7
+
+`NEW`
+- `2.7` **Claude can read your Bento, if you let it.** With a server of your own: Settings, Agents. Never the journal, Health or a locked canvas.
+
+`IMPROVED`
+- `2.7` **Long Google calendars open faster.**
+
+`FIXED`
+- `2.7` **A moved repeat of a Google event shows only once.** Until now it could also stand under other repeating events.
+
 ## 23 December 2026 - Version 2.6
 
 `NEW`

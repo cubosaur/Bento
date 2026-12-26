@@ -39,6 +39,11 @@
     return out;
   };
 
+  // (btoa is slow for a picture here. Newer engines have this one themselves.)
+  Uint8Array.prototype.toBase64 ??= function () {
+    return app.base64(buf(this));
+  };
+
   class Headers {
     #all = new Map();
     constructor(init) {
@@ -82,7 +87,7 @@
     }
     async arrayBuffer() {
       const b = this.body;
-      return b === null ? new ArrayBuffer(0) : typeof b === 'string' ? app.bytes(b) : buf(b);
+      return b === null ? new ArrayBuffer(0) : typeof b === 'string' ? app.bytes(b) : b.file ? app.readFile(b.file) : buf(b);
     }
   }
   class Request extends Body {

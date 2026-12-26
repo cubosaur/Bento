@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 // The plugins of Bento: each tab is one (lib/plugins.tsx). They are listed before the page is drawn.
+import './lib/agents';
 import './plugins';
 import { keepPage } from './lib/kept';
 import { closeWindow, leaveMoved, onCloseIs } from './lib/desktop';

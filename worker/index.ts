@@ -78,6 +78,7 @@
  *   GET    /api/export              everything but the images, as one JSON file (the journal, Health and Fitness only when asked for)
  *   GET    /api/health              version, time of the last backup
  *   POST   /api/backup              run the nightly backup now
+ *   POST   /mcp                     the door for agents (mcp.ts, agents.ts), at an address of its own (AGENTS_HOST), and only while the person lets them in
  *
  * Every request reaches this code first, also the ones for the page (assets.run_worker_first
  * in wrangler.jsonc), and must carry a valid Cloudflare Access token for the Access
@@ -93,7 +94,10 @@ import pkg from '../package.json';
 import { pastWith, repeatsOn, type PastRule, type SeriesRule } from '../shared/series';
 import type { D1, D1Stmt, R2 } from './db';
 import { ACCESS_HEADER, AccessError, createVerifier, type Verifier } from './access';
+import type { Found } from './agentRead';
+import { agentTalk } from './agents';
 import { GARMIN, garminGet, garminToken, GarminError, readActivities, readAge, readBattery, readDays, readFood, readHeart, readHrv, readHrvNight, readMoving, readNights, readOxygen, readVo2, readWeight, readZones, type Activity } from './garmin';
+import { handleMcp } from './mcp';
 import { mayDelete, merge, mergeList, mergeMap, sentOf, type Sent } from './merge';
 import { begin, rowsOf, TABLES, takeRows, whatIsHere } from './move';
 import { newSealKey, openBox, sealFor, type Box, type SealKey } from './seal';
@@ -113,6 +117,11 @@ export interface Env {
   LOCAL?: () => { device: boolean; proven: number };
   /** There the copy of the night is one of the whole data file. */
   COPY?: () => void;
+  /** The address where agents ask (/mcp, and nothing else is there): a hostname with an Access
+   *  application of its own, so what lets an agent in opens neither the page nor the API. "here":
+   *  no address of its own, on a server of this PC (npm run demo). Not set: no way in for agents. */
+  AGENTS_HOST?: string;
+  ACCESS_AUD_AGENTS?: string;
   /** Local development only: a stand-in for Garmin (scripts/garmin-proxy.mjs). */
   GARMIN_HOST?: string;
 }
@@ -183,8 +192,14 @@ function text(value: unknown, name: string, max: number, min = 0): string {
   return value;
 }
 
-let verifier: Verifier | null = null;
-let verifierKey = '';
+/** One for each Access application: the page's, and the one of the agents. */
+const verifiers = new Map<string, Verifier>();
+function verifierOf(env: Env, aud: string | undefined): Verifier {
+  const key = `${env.ACCESS_TEAM_DOMAIN}|${aud}|${env.ACCESS_ALLOWED_EMAILS}`;
+  let one = verifiers.get(key);
+  if (!one) verifiers.set(key, (one = createVerifier({ teamDomain: env.ACCESS_TEAM_DOMAIN, aud, allowedEmails: String(env.ACCESS_ALLOWED_EMAILS || '').split(',') })));
+  return one;
+}
 
 /** Forgot PIN: how the person shows that it is them. At Cloudflare: a new sign-in. On a PC: Windows
  *  asks them (its PIN, a finger, the face), only there and not on another device. Local
@@ -209,22 +224,21 @@ async function homeOf(env: Env): Promise<string> {
   return (await read())!.value;
 }
 
-async function identify(request: Request, env: Env): Promise<string> {
+/** An agent asks, not a page. (In the Windows app no way leads here yet: mod.rs gives this code only /api/.) */
+function asksAsAgent(url: URL, env: Env): boolean {
+  if (env.AGENTS_HOST === 'here' || typeof env.LOCAL === 'function') return url.pathname === '/mcp';
+  return !!env.AGENTS_HOST && url.origin === `https://${env.AGENTS_HOST}`;
+}
+/** Where the person tells an agent to go; empty: there is no way in. */
+const agentsAt = (env: Env, origin: string): string => (env.AGENTS_HOST ? `${env.AGENTS_HOST === 'here' ? origin : `https://${env.AGENTS_HOST}`}/mcp` : '');
+
+async function identify(request: Request, env: Env, agent = false): Promise<string> {
   if (typeof env.LOCAL === 'function') return homeOf(env);
   // Local development only: wrangler dev rewrites the host to the address of Bento, but the
   // connecting address stays loopback. At Cloudflare's edge CF-Connecting-IP is always set by
   // Cloudflare to the client's public address, so this can never match in production.
   if (isDev(request, env)) return 'dev@localhost';
-  const key = `${env.ACCESS_TEAM_DOMAIN}|${env.ACCESS_AUD}|${env.ACCESS_ALLOWED_EMAILS}`;
-  if (!verifier || key !== verifierKey) {
-    verifier = createVerifier({
-      teamDomain: env.ACCESS_TEAM_DOMAIN,
-      aud: env.ACCESS_AUD,
-      allowedEmails: String(env.ACCESS_ALLOWED_EMAILS || '').split(','),
-    });
-    verifierKey = key;
-  }
-  const claims = await verifier.verify(request.headers.get(ACCESS_HEADER));
+  const claims = await verifierOf(env, agent ? env.ACCESS_AUD_AGENTS : env.ACCESS_AUD).verify(request.headers.get(ACCESS_HEADER));
   return String(claims.email || '');
 }
 
@@ -1169,7 +1183,7 @@ const wrongPin = (env: Env, meta: JournalMeta, pin: unknown): Promise<Response |
 async function signedInAt(request: Request, env: Env): Promise<number> {
   if (typeof env.LOCAL === 'function') return env.LOCAL().device ? 0 : env.LOCAL().proven;
   if (isDev(request, env)) return Date.now();
-  const claims = await verifier!.verify(request.headers.get(ACCESS_HEADER));
+  const claims = await verifierOf(env, env.ACCESS_AUD).verify(request.headers.get(ACCESS_HEADER));
   return typeof claims.iat === 'number' ? claims.iat * 1000 : 0;
 }
 
@@ -2775,7 +2789,7 @@ async function handleApi(request: Request, env: Env, email: string): Promise<Res
 
   if (path === '/api/boot' && method === 'GET') {
     const [tags, settings, links, hints, eventTags, eventRoles, roles, plugins, prefs, seal] = await Promise.all([liveTags(env), getSettings(env), getCalendars(env), tagHints(env), getEventTags(env), getEventRoles(env), roleHints(env), getPlugins(env), getPrefs(env), sealKey(env)]);
-    return json(200, { email, version: VERSION, tags: tags.map(tagOut), settings, calendars: links.map(calendarOut), hints, eventTags, eventRoles, roleHints: roles, plugins, prefs, seal: { pub: seal.pub } });
+    return json(200, { email, version: VERSION, tags: tags.map(tagOut), settings, calendars: links.map(calendarOut), hints, eventTags, eventRoles, roleHints: roles, plugins, prefs, seal: { pub: seal.pub }, agents: agentsAt(env, url.origin) });
   }
 
   if (path === '/api/move' || path.startsWith('/api/move/')) return handleMove(request, env, url);
@@ -2928,20 +2942,58 @@ async function handleApi(request: Request, env: Env, email: string): Promise<Res
   throw new HttpError(404, 'no such API route');
 }
 
+/** What has these words, the newest first (agentRead.ts). Of a locked canvas only its name. */
+async function searchAll(env: Env, words: string, kinds: Found['kind'][], from: string, to: string): Promise<Found[]> {
+  // (LIKE knows small and capital letters only of the English alphabet.)
+  const forms = [...new Set([words, words.toLowerCase(), words.toUpperCase(), words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()])].map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`);
+  const has = (...cols: string[]) => `(${cols.flatMap((c) => forms.map((_, i) => `${c} LIKE ?${i + 3} ESCAPE '\\'`)).join(' OR ')})`;
+  const day = (col: string) => `${col} BETWEEN ?1 AND ?2`;
+  const QUERIES: Record<Found['kind'], string> = {
+    task: `SELECT 'task' AS kind, day, text AS title, '' AS body, state, tag_id AS tagId FROM items WHERE deleted_at IS NULL AND ${day('day')} AND ${has('text')} ORDER BY day DESC LIMIT 60`,
+    event: `SELECT 'event' AS kind, day, title, location AS body, tag_id AS tagId, repeat FROM events WHERE deleted_at IS NULL AND ${day('day')} AND ${has('title', 'location')} ORDER BY day DESC LIMIT 60`,
+    meeting: `SELECT 'meeting' AS kind, day, title, body, tag_id AS tagId FROM notes WHERE kind = 'meeting' AND deleted_at IS NULL AND ${day('day')} AND ${has('title', 'body')} ORDER BY day DESC LIMIT 60`,
+    achievement: `SELECT 'achievement' AS kind, day, title, body, tag_id AS tagId FROM notes WHERE kind = 'achievement' AND deleted_at IS NULL AND ${day('day')} AND ${has('title', 'body')} ORDER BY day DESC LIMIT 60`,
+    week: `SELECT 'week' AS kind, week AS day, '' AS title, body FROM week_pages WHERE ${day("date(week, '+6 days')")} AND ${has('body')} ORDER BY week DESC LIMIT 40`,
+    // (Its day is when it was changed last: a canvas has no day of its own.)
+    canvas: `SELECT 'canvas' AS kind, substr(changed_at, 1, 10) AS day, name AS title, iif(locked, '', words) AS body FROM canvases WHERE deleted_at IS NULL AND ${day('substr(changed_at, 1, 10)')} AND (${has('name')} OR (locked = 0 AND ${has('words')})) ORDER BY changed_at DESC LIMIT 40`,
+  };
+  const all = (await env.DB.batch(kinds.map((k) => env.DB.prepare(QUERIES[k]).bind(from, to, ...forms)))) as { results: Found[] }[];
+  return all.flatMap((r) => r.results);
+}
+
+/** An agent asks at /mcp. Its tools ask the routes above, as a page without the key of any lock. */
+async function handleAgents(request: Request, env: Env, email: string): Promise<Response> {
+  const { origin, pathname } = new URL(request.url);
+  if (pathname !== '/mcp') return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  const [prefs, plugins] = await Promise.all([getPrefs(env), getPlugins(env)]);
+  const ask = async (path: string) => {
+    try {
+      return await handleApi(new Request(origin + path), env, email);
+    } catch (err) {
+      if (err instanceof HttpError) return json(err.status, { error: err.message });
+      throw err;
+    }
+  };
+  return handleMcp(request, async () => agentTalk({ version: VERSION, off: plugins.off, prefs, ask, search: (...what) => searchAll(env, ...what) }));
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const pathname = new URL(request.url).pathname;
-    const api = pathname.startsWith('/api/');
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+    const agent = asksAsAgent(url, env);
+    const api = agent || pathname.startsWith('/api/');
     try {
       // The sign-in is checked for the page too, not only for the data: see the top of this file.
       let email: string;
       try {
-        email = await identify(request, env);
+        email = await identify(request, env, agent);
       } catch (err) {
         if (!(err instanceof AccessError)) throw err;
         if (api) return json(403, { error: `not signed in: ${err.message}` });
         return new Response('Bento: not signed in.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
       }
+      if (agent) return await handleAgents(request, env, email);
       if (!api) {
         const res = await env.ASSETS.fetch(request);
         // The files of the app under /assets/ have a mark of their content in their name: a new

@@ -1,6 +1,5 @@
 import { useEffect, useMemo } from 'react';
 import { api, ApiError, type CalendarLink, type CalEvent, type Role } from '../../lib/api';
-import { addDays, toIso } from '../../lib/dates';
 import { own as owns, queue } from '../../lib/outbox';
 import { Signal, useSignal } from '../../lib/signal';
 import { bootList, bootSignal } from '../../lib/boot';
@@ -8,6 +7,7 @@ import { learnRole, learnTag } from '../../lib/tagMemory';
 import { tagHolder } from '../../lib/tags';
 import { copyDelete, copyGet, copyPut } from '../../lib/store';
 import { remember } from '../../lib/undo';
+import { feedEvents, parseFeed, type ICAL, type IcalEvent } from '../../../shared/ical';
 
 /* Google Calendar in Bento (version 1.8: reading only).
  *
@@ -17,10 +17,6 @@ import { remember } from '../../lib/undo';
  * repeats, time zones), and reads the file again every two minutes while Bento is in view.
  * Nothing of Google is stored in the database but the ids of the events that got a tag of their
  * own here (eventTags), and nothing is written back to Google. */
-
-type ICAL = typeof import('ical.js').default;
-type IcalEvent = InstanceType<ICAL['Event']>;
-type IcalTime = InstanceType<ICAL['Time']>;
 
 /** The linked calendars (from /api/boot, and changed in Settings). */
 export const calendars = new Signal<CalendarLink[]>([]);
@@ -46,8 +42,6 @@ export function calendarsLive(on: boolean): void {
 
 /** The file is read again this often while Bento is in view. */
 const EVERY_MS = 2 * 60 * 1000;
-/** A repeat is followed for at most this many times (ten years of a daily event). */
-const MAX_REPEATS = 4000;
 
 interface Feed {
   /** The file without its time stamps: the same text means nothing changed. */
@@ -68,94 +62,6 @@ let copyShown = false;
 /** DTSTAMP is the time Google made the file: it changes on every read. Without it, the same
  *  text means that nothing changed. */
 const stamped = (raw: string) => raw.replace(/^DTSTAMP:.*\r?\n/gm, '');
-
-function parse(ICAL: ICAL, text: string): IcalEvent[] {
-  const root = new ICAL.Component(ICAL.parse(text));
-  // The time zones the file names: without them a time in another zone would be read as local.
-  for (const zone of root.getAllSubcomponents('vtimezone')) ICAL.TimezoneService.register(zone);
-  const all = root
-    .getAllSubcomponents('vevent')
-    .filter((v) => String(v.getFirstPropertyValue('status') ?? '').toUpperCase() !== 'CANCELLED')
-    .map((v) => new ICAL.Event(v));
-  const masters = new Map<string, IcalEvent>();
-  for (const e of all) if (!e.isRecurrenceException()) masters.set(e.uid, e);
-  const out = [...masters.values()];
-  // One changed day of a repeating event belongs to that event; without it, it stands alone.
-  for (const e of all) {
-    if (!e.isRecurrenceException()) continue;
-    const master = masters.get(e.uid);
-    if (master) master.relateException(e);
-    else out.push(e);
-  }
-  return out;
-}
-
-const dayOf = (t: IcalTime) => `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`;
-
-/** One event (or one time of a repeating event) as the events Bento shows: one for each of its days from..to. */
-function pieces(link: CalendarLink, uid: string, key: string, title: string, location: string, start: IcalTime, end: IcalTime, from: string, to: string, out: CalEvent[]): void {
-  const base = { title: title || '(no title)', location, tagId: link.tagId, repeat: 'none' as const, until: null, source: link.id, uid };
-  if (start.isDate) {
-    // All day: the last day is the day before DTEND.
-    const first = dayOf(start);
-    let last = addDays(dayOf(end), -1);
-    if (last < first) last = first;
-    for (let day = first < from ? from : first; day <= last && day <= to; day = addDays(day, 1)) out.push({ ...base, id: `g:${link.id}:${key}:${day}`, day, start: null, end: null });
-    return;
-  }
-  const a = start.toJSDate();
-  const b = end.toJSDate();
-  const lastMs = Math.max(a.getTime(), b.getTime() - 1);
-  const firstDay = toIso(a);
-  const lastDay = toIso(new Date(lastMs));
-  for (let day = firstDay < from ? from : firstDay; day <= lastDay && day <= to; day = addDays(day, 1)) {
-    const startMin = day === firstDay ? a.getHours() * 60 + a.getMinutes() : 0;
-    const endMin = day === toIso(b) ? b.getHours() * 60 + b.getMinutes() : 1440;
-    out.push({ ...base, id: `g:${link.id}:${key}:${day}`, day, start: startMin, end: Math.max(startMin, endMin) });
-  }
-}
-
-function eventsOf(link: CalendarLink, feed: Feed, from: string, to: string): CalEvent[] {
-  const out: CalEvent[] = [];
-  // A little more than the days asked for: an event can start the day before in its own zone.
-  const fromMs = new Date(`${addDays(from, -1)}T00:00:00`).getTime();
-  const toMs = new Date(`${addDays(to, 2)}T00:00:00`).getTime();
-  for (const e of feed.events) {
-    try {
-      if (!e.startDate) continue;
-      if (!e.isRecurring()) {
-        const end = e.endDate ?? e.startDate;
-        if (e.startDate.toJSDate().getTime() > toMs || end.toJSDate().getTime() < fromMs) continue;
-        pieces(link, e.uid, e.uid, e.summary, e.location ?? '', e.startDate, end, from, to, out);
-        continue;
-      }
-      if (e.startDate.toJSDate().getTime() > toMs) continue;
-      const seenExceptions = new Set<IcalEvent>();
-      const it = e.iterator();
-      for (let n = 0; n < MAX_REPEATS; n++) {
-        const next = it.next();
-        if (!next) break;
-        const at = next.toJSDate().getTime();
-        if (at > toMs) break;
-        const occ = e.getOccurrenceDetails(next);
-        if (occ.item !== e) seenExceptions.add(occ.item);
-        if (occ.endDate.toJSDate().getTime() < fromMs && occ.startDate.toJSDate().getTime() < fromMs) continue;
-        pieces(link, e.uid, `${e.uid}:${at}`, occ.item.summary, occ.item.location ?? '', occ.startDate, occ.endDate, from, to, out);
-      }
-      // Recurrence exceptions moved earlier from after `toMs` (not reached by the loop above).
-      for (const ex of Object.values(e.exceptions ?? {})) {
-        if (seenExceptions.has(ex) || !ex.startDate) continue;
-        const end = ex.endDate ?? ex.startDate;
-        if (ex.startDate.toJSDate().getTime() > toMs || end.toJSDate().getTime() < fromMs) continue;
-        const at = (ex.recurrenceId ?? ex.startDate).toJSDate().getTime();
-        pieces(link, e.uid, `${e.uid}:${at}`, ex.summary, ex.location ?? '', ex.startDate, end, from, to, out);
-      }
-    } catch {
-      /* one event that cannot be read does not hide the others */
-    }
-  }
-  return out;
-}
 
 /** Read the files of all linked calendars again. Many calls at once: one read. */
 export function readCalendars(): Promise<void> {
@@ -189,7 +95,7 @@ export function readCalendars(): Promise<void> {
           const raw = await copyGet<string>(`feed:${link.id}`);
           if (!raw || feeds.has(link.id)) return;
           try {
-            feeds.set(link.id, { text: stamped(raw), events: parse(ICAL, raw) });
+            feeds.set(link.id, { text: stamped(raw), events: parseFeed(ICAL, raw) });
             shown = true;
           } catch {
             /* a copy that cannot be read: Google gives the file anyway */
@@ -208,7 +114,7 @@ export function readCalendars(): Promise<void> {
           if (raw === null) throw err;
           const text = stamped(raw);
           if (feeds.get(link.id)?.text === text) return;
-          feeds.set(link.id, { text, events: parse(ICAL, raw) });
+          feeds.set(link.id, { text, events: parseFeed(ICAL, raw) });
           copyPut(`feed:${link.id}`, raw);
           changed = true;
         } catch (e) {
@@ -329,7 +235,7 @@ function cachedEvents(link: CalendarLink, feed: Feed, from: string, to: string):
   const key = `${from}|${to}`;
   let list = byRange.get(key);
   if (!list) {
-    list = eventsOf(link, feed, from, to);
+    list = feedEvents(feed.events, from, to).map((e) => ({ ...e, id: `g:${link.id}:${e.key}:${e.day}`, tagId: link.tagId, repeat: 'none' as const, until: null, source: link.id }));
     if (byRange.size > 16) byRange.clear();
     byRange.set(key, list);
   }

@@ -119,6 +119,7 @@ const P: Record<string, string> = {
   // The categories of Settings. Plugins: a piece of a puzzle.
   plugin: 'M9.5 4.5a2 2 0 014 0V6H18v4.5h1.5a2 2 0 010 4H18V19h-4.5v-1.5a2 2 0 00-4 0V19H5v-4.5h1.5a2 2 0 000-4H5V6h4.5z',
   power: 'M12 3.5v8M6.7 6.9a7.5 7.5 0 1010.6 0',
+  agents: 'M6.5 8.5h11a2 2 0 012 2V17a2 2 0 01-2 2h-11a2 2 0 01-2-2v-6.5a2 2 0 012-2zM12 8.5V5.2M12 5v.01M9.3 12.8v1.7M14.7 12.8v1.7M2.6 12.2v3.3M21.4 12.2v3.3',
   database: 'M5 6.5c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3',
   info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5.5M12 7.6v.1',
   // How you take part in an event (src/plugins/calendar/roles.ts): more bars, more of you.

@@ -156,6 +156,8 @@ export interface Boot {
   email: string;
   /** The settings of the person, one for all devices (a Worker before 1.114 sends none). */
   prefs?: Record<string, PrefEntry>;
+  /** Where agents ask (lib/agents.ts); empty: this Bento has no door for them. */
+  agents?: string;
   /** The order of the plugins and which are off (a Worker before them sends none). */
   plugins?: PluginPrefs;
   version: string;
