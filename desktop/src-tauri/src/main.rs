@@ -35,6 +35,10 @@ pub const BRIDGE_JS: &str = include_str!("bridge.js");
 pub const MAIN: &str = "main";
 /// The card that follows the pointer while a tab is dragged (tabs.rs): no window of Bento.
 pub const GHOST: &str = "ghost";
+/// A window of Bento: not the card of a dragged tab, and not the one that takes a picture.
+pub fn is_own(label: &str) -> bool {
+    label != GHOST && label != local::camera::LABEL
+}
 
 pub struct Shell {
     /// The page of Bento; empty while no server was chosen (server.rs).
@@ -327,7 +331,7 @@ fn let_page(app: &AppHandle, home: &str) -> Result<(), Box<dyn std::error::Error
     let page: serde_json::Value = serde_json::from_str(include_str!("page.json"))?;
     // (The page of a Bento on this PC comes from the app itself, so for Tauri it is a local one.)
     let here = home == local::HOME;
-    let mut cap = tauri::ipc::CapabilityBuilder::new("page").local(here).window("*");
+    let mut cap = tauri::ipc::CapabilityBuilder::new("page").local(here).window("[a-z0-9]*");
     if !here {
         cap = cap.remote(format!("{home}*"));
     }
@@ -354,12 +358,16 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(update::Pending::default())
         .manage(hosting::Share::default())
+        .manage(hosting::Agents::default())
+        // The page that draws a canvas for an agent (local/camera.rs).
+        .register_uri_scheme_protocol(local::camera::SCHEME, |_, _| tauri::http::Response::builder().header("Content-Type", "text/html; charset=utf-8").body(local::camera::page()).unwrap())
         .register_asynchronous_uri_scheme_protocol(local::SCHEME, |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             tauri::async_runtime::spawn_blocking(move || responder.respond(ask_here(&app, request)));
         })
         .setup(|app| {
             taskbar::own_id(app.handle());
+            let _ = local::camera::APP.set(app.handle().clone());
             let dev = dev_home();
             #[allow(unused_mut)]
             let mut browser_args = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection");
@@ -412,6 +420,7 @@ fn main() {
             }
             if opens {
                 hosting::share_at_start(app.handle());
+                hosting::agents_at_start(app.handle());
             }
             update::start(app.handle());
             taskbar::ask_at_start(app.handle());
@@ -419,7 +428,7 @@ fn main() {
         })
         .on_window_event(|window, event| {
             let app = window.app_handle();
-            let Some(w) = app.get_webview_window(window.label()).filter(|w| w.label() != GHOST) else { return };
+            let Some(w) = app.get_webview_window(window.label()).filter(|w| is_own(w.label())) else { return };
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     window::remember(app, &w);
@@ -493,6 +502,10 @@ fn main() {
             hosting::host_answer,
             hosting::host_remove,
             hosting::host_prove,
+            hosting::host_agents,
+            hosting::host_agents_on,
+            hosting::host_agent_key,
+            hosting::host_agent_remove,
         ])
         .build(tauri::generate_context!())
         .expect("Bento could not start")

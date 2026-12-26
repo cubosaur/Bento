@@ -1,6 +1,7 @@
 import { ApiError, call } from './api';
 import { TOUCH_DEVICE } from './app';
 import { saveAll } from './desktop';
+import { doorKey, doorMoved } from './doors';
 import { proveByWindows } from './hosting';
 import { Signal, toast } from './signal';
 
@@ -78,6 +79,7 @@ export function createPinLock(opts: PinLockOptions) {
   const flow = new Signal<PinFlow | null>(null);
   /** The key of the open door: in memory only. */
   let key: string | null = null;
+  doorKey(opts.header, () => key);
 
   const withKey = (k: string | null, init: RequestInit): RequestInit => (k ? { ...init, headers: { ...init.headers, [opts.header]: k } } : init);
 
@@ -129,6 +131,7 @@ export function createPinLock(opts: PinLockOptions) {
     key = k;
     seenAt = Date.now();
     state.set({ ...state.value, known: true, open: true, until: 0 });
+    doorMoved();
     opts.opened?.();
   }
 
@@ -136,6 +139,7 @@ export function createPinLock(opts: PinLockOptions) {
   function closed(): void {
     key = null;
     if (state.value.open) state.set({ ...state.value, open: false });
+    doorMoved();
     opts.closed();
   }
 

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use crate::local::agents::Agent;
 use crate::local::devices::Device;
 
 /// Window place in physical pixels (until 2.0 there was one window).
@@ -46,6 +47,10 @@ pub struct Config {
     /// "Use Bento on my other devices", and the ones that were let in (local/devices.rs).
     pub share: bool,
     pub devices: Vec<Device>,
+    /// Agents are let in (Settings, Agents; local/agents.rs): their door, and their keys.
+    pub agents: bool,
+    pub agent_port: Option<u16>,
+    pub agent_keys: Vec<Agent>,
     /// The person moves, and their data comes along: "out" of this PC or "in" (hosting.rs).
     pub carry: Option<String>,
     /// The windows that are open: they come back at the next start, with their tabs.

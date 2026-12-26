@@ -1,5 +1,6 @@
 /* What an agent can read (agents.ts: which of it, and when). An agent asks the same routes as the
- * page, without the key of any PIN lock: it gets what the page gets while everything is locked.
+ * page, without the key of any PIN lock: it gets what the page gets while everything is locked (or what
+ * the person opened for an hour: agents.ts).
  *
  * What a tool answers is text for reading, not JSON: names in the place of ids, and an id only where
  * the agent needs it for its next question. */
@@ -140,7 +141,7 @@ function boardArg(boards: Board[], said: unknown): Board {
 
 async function thingsOf(bento: Bento, board: Board): Promise<Thing[]> {
   const res = await bento.ask(`/api/canvas/boards/${board.id}`);
-  if (res.status === 423) throw new ToolError(`The canvas "${line(board.name, 120)}" is locked with a PIN. Agents cannot open it; tell the person.`);
+  if (res.status === 423) throw new ToolError(`The canvas "${line(board.name, 120)}" is locked with a PIN. The person can open the locked canvases to agents for an hour: Bento, Settings, Agents, "Private". Tell them; never ask for the PIN.`);
   if (!res.ok) throw new Error(`a canvas answered ${res.status}`);
   return ((await res.json()) as { items: Thing[] }).items;
 }
@@ -277,16 +278,18 @@ const overview: Make = (bento) =>
     }
     if (may('canvas')) {
       const { boards, groups, tray } = await get<Canvases>(bento, '/api/canvas');
-      out.push('', '## Canvases, the last changed first', ...boards.map((c) => boardRow(c, groups, tree)));
+      out.push('', '## Canvases, the last changed first', ...boards.map((c) => boardRow(c, groups, tree, !!bento.open.canvas)));
       if (!boards.length) out.push('None.');
       out.push('', `The tray (things without a canvas): ${tray.length ? `${many(tray.length, 'thing')}, ${many(tray.filter((t) => t.kind === 'image').length, 'picture')}` : 'empty'}.`);
     }
+    const priv = ([['journal', 'the journal'], ['cycle', 'Health']] as const).filter(([p]) => bento.on(p));
+    if (priv.length) out.push('', `Private: ${priv.map(([p, name]) => `${name} is ${bento.open[p] ? 'open to you now (read_private)' : 'closed'}`).join(', ')}.`);
     return say(out);
   });
 
-function boardRow(b: Board, groups: { id: string; name: string }[], tree: Tree): string {
+function boardRow(b: Board, groups: { id: string; name: string }[], tree: Tree, open: boolean): string {
   const group = groups.find((g) => g.id === b.groupId);
-  const about = [group && `group ${line(group.name, 80)}`, b.tagId && tree.path.has(b.tagId) && `tag ${tree.path.get(b.tagId)}`, b.locked ? 'locked' : `changed ${b.changedAt.slice(0, 10)}`].filter(Boolean);
+  const about = [group && `group ${line(group.name, 80)}`, b.tagId && tree.path.has(b.tagId) && `tag ${tree.path.get(b.tagId)}`, b.locked ? (open ? 'locked, open to you now' : 'locked') : `changed ${b.changedAt.slice(0, 10)}`].filter(Boolean);
   return `- "${line(b.name, 120)}" (${about.join('; ')})`;
 }
 
@@ -446,7 +449,7 @@ const canvas: Make = (bento) =>
           };
           const count = (list: Thing[]) => many(list.filter((t) => t.type === 'image').length, 'picture');
           const free = l.things.filter((t) => t.type !== 'frame' && !l.of(t));
-          const top = [`# ${boardRow(board, groups, tree).slice(2)}`, ...(l.frames.length ? [`${many(l.frames.length, 'frame')}, ${count(l.things)}${free.length ? ` (${count(free)} outside of the frames)` : ''}.`] : [])];
+          const top = [`# ${boardRow(board, groups, tree, !!bento.open.canvas).slice(2)}`, ...(l.frames.length ? [`${many(l.frames.length, 'frame')}, ${count(l.things)}${free.length ? ` (${count(free)} outside of the frames)` : ''}.`] : [])];
           const out = [...top, 'In the order one reads: from the top, and in a row from the left.'];
           for (const f of shown) out.push('', `## Frame ${head(f)}`, ...rowsOf(l, l.inside(f).filter((t) => t.type !== 'frame'), true, args.places === true));
           if (!only) {
@@ -738,10 +741,10 @@ const fitness: Make = (bento) => {
 
 /** What was changed, and by whom: for the agent that wants to take something back. */
 const changes: Make = (bento) =>
-  !bento.changes.length
+  !bento.mayChange
     ? null
     : tool('read_changes', 'Changes by agents', 'What agents changed in Bento, the last first, with the id that undo_changes takes.', {}, [], async () => {
-        const list = (await bento.writer.list(60)).filter((c) => c.plugins.every((p) => bento.may(p))).slice(0, 20);
+        const list = (await bento.writer.list(60)).filter((c) => c.plugins.every((p) => (p === 'journal' ? bento.on(p) : bento.may(p)))).slice(0, 20);
         const clock = bento.zone ? clockOf(bento.zone) : null;
         const when = (at: string) => {
           const t = clock?.(new Date(at));

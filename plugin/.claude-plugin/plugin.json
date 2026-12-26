@@ -1,0 +1,23 @@
+{
+  "name": "bento",
+  "description": "Reads and changes your Bento: tasks, calendar, notes, routines and canvases.",
+  "author": { "name": "Angelo Tsiflas" },
+  "homepage": "https://github.com/cubosaur/bento/blob/main/docs/agents.md",
+  "repository": "https://github.com/cubosaur/bento",
+  "license": "MIT",
+  "userConfig": {
+    "address": {
+      "type": "string",
+      "title": "Address",
+      "description": "In Bento: Settings, Agents, Connect. On a PC it begins with http://127.0.0.1, on your own server it is the last word of the command.",
+      "required": true
+    },
+    "key": {
+      "type": "string",
+      "title": "Key",
+      "description": "Only for a Bento on this PC: \"Copy a key\" there. For a Bento on your own server leave it as it is: you sign in with the browser.",
+      "sensitive": true,
+      "default": "none"
+    }
+  }
+}

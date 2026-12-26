@@ -1,9 +1,12 @@
+import { onAgentChange } from '../../lib/agents';
 import { ApiError, call, newId } from '../../lib/api';
 import { TOUCH_DEVICE } from '../../lib/app';
 import { addDays, mondayOf } from '../../lib/dates';
 import { beforeLeave, saveAll } from '../../lib/desktop';
 import { proveByWindows } from '../../lib/hosting';
-import { isAway, onBack, pendingKeys } from '../../lib/outbox';
+import { doorKey, doorMoved } from '../../lib/doors';
+import { DEVICE, isAway, onBack, pendingKeys } from '../../lib/outbox';
+import { mergeText } from '../../../shared/lines';
 import { holdSave, settled, track, unsaved } from '../../lib/saver';
 import { canSeal, queueSealed } from '../../lib/seal';
 import { Signal, toast } from '../../lib/signal';
@@ -44,6 +47,7 @@ export type PinAnswer = { ok: true } | { ok: false; left: number; wait: number; 
 const HEADER = 'X-Journal-Key';
 /** The key of the open door: in memory only. */
 let key: string | null = null;
+doorKey(HEADER, () => key);
 
 const withKey = (k: string | null, init: RequestInit): RequestInit => (k ? { ...init, headers: { ...init.headers, [HEADER]: k } } : init);
 const send = (body: unknown, method = 'POST'): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -94,6 +98,7 @@ export async function readLock(day?: string): Promise<StateOut> {
 }
 
 function opened(k: string | null): void {
+  doorMoved();
   key = k;
   seenAt = Date.now();
   lock.set({ ...lock.value, known: true, open: true, until: 0 });
@@ -101,8 +106,9 @@ function opened(k: string | null): void {
   // the door closed first).
   const waits = [...saving, ...orphans];
   orphans.clear();
-  for (const [day, body] of waits) {
-    days.set(day, body);
+  for (const [day, w] of waits) {
+    days.set(day, w.body);
+    atServer.set(day, w.base);
     save(day);
   }
   bump();
@@ -110,7 +116,14 @@ function opened(k: string | null): void {
 
 /** The journal is locked here: the key and every text are gone from the page. */
 function closed(): void {
+  doorMoved();
   key = null;
+  // (What was typed a moment ago waits for the next PIN too.)
+  for (const [day, timer] of timers) {
+    window.clearTimeout(timer);
+    if (days.has(day)) orphans.set(day, { body: days.get(day)!, base: atServer.get(day) ?? '' });
+  }
+  timers.clear();
   days.clear();
   atServer.clear();
   loaded.clear();
@@ -222,6 +235,7 @@ export const weekLoaded = (start: string): boolean => loaded.has(start);
 export async function loadWeek(start: string): Promise<void> {
   if (!lock.value.open) return;
   const k = key;
+  const asked = turns;
   try {
     const out = await ask<{ days: { day: string; body: string }[] }>(`/api/journal?from=${start}&to=${addDays(start, 6)}`);
     // Locked while the request was on its way: nothing of it goes into memory.
@@ -230,6 +244,8 @@ export async function loadWeek(start: string): Promise<void> {
     for (let i = 0; i < 7; i++) {
       const day = addDays(start, i);
       if (timers.has(day) || unsaved(`journal:${day}`) || pendingKeys(`sealed:journal:${day}`)) continue;
+      // (Written or saved here since the question: the answer may have it as it was before.)
+      if ((touched.get(day) ?? 0) > asked) continue;
       days.set(day, got.get(day) ?? '');
       atServer.set(day, got.get(day) ?? '');
     }
@@ -244,12 +260,24 @@ export async function loadWeek(start: string): Promise<void> {
  *  failed, and texts that could not be saved because the journal locked first (both are saved
  *  after the next PIN). */
 const timers = new Map<string, number>();
-const saving = new Map<string, string>();
-const orphans = new Map<string, string>();
+/** Counts what is written and saved here, and when each day was the last one. */
+let turns = 0;
+const touched = new Map<string, number>();
+const touch = (day: string) => touched.set(day, ++turns);
+const saving = new Map<string, Waits>();
+const orphans = new Map<string, Waits>();
+/** A text, and the one of the server it came from. */
+interface Waits { body: string; base: string }
 const SAVE_MS = 900;
+
+// An agent added something to a day (worker/agentPrivate.ts).
+onAgentChange(() => {
+  if (lock.value.open) for (const start of loaded) void loadWeek(start);
+});
 
 export function setText(day: string, body: string): void {
   days.set(day, body);
+  touch(day);
   bump();
   window.clearTimeout(timers.get(day));
   timers.set(
@@ -258,29 +286,50 @@ export function setText(day: string, body: string): void {
   );
 }
 
+/** A text with the one it came from, so what another device or an agent wrote meanwhile stays. */
+const saysOf = (body: string, base: string): RequestInit => ({ ...send({ body, _base: { body: base } }, 'PUT'), headers: { 'X-Bento-Device': DEVICE } });
+
+/** The day as the server has it after this save: with what was written there meanwhile. */
+function took(day: string, sent: string, out: { body: string }): void {
+  touch(day);
+  // (A newer text that waits behind this one comes from what is there now.)
+  const next = saving.get(day);
+  if (next) saving.set(day, { body: next.body === sent ? out.body : mergeText(sent, next.body, out.body), base: out.body });
+  if (!atServer.has(day)) return;
+  atServer.set(day, out.body);
+  const now = days.get(day) ?? '';
+  if (out.body === sent || (!sent.trim() && !out.body)) return;
+  days.set(day, now === sent ? out.body : mergeText(sent, now, out.body));
+  bump();
+}
+
 function save(day: string): void {
   window.clearTimeout(timers.get(day));
   timers.delete(day);
-  const body = days.get(day);
-  if (body === undefined) return;
+  const text = days.get(day);
+  if (text === undefined) return;
   // (The key of now: the journal may lock before the save runs.)
   const k = key;
-  const base = atServer.get(day) ?? '';
-  saving.set(day, body);
+  const now: Waits = { body: text, base: atServer.get(day) ?? '' };
+  saving.set(day, now);
   void track(
     `journal:${day}`,
     async () => {
+      // (As it is when it runs: the save before it may have brought what was written elsewhere.)
+      const { body, base } = saving.get(day) ?? now;
       // (Sealed ones of this day still wait: this one goes the same way, after them.)
       if (pendingKeys(`sealed:journal:${day}`)) return sealDay(day, body, base);
       try {
-        await call(`/api/journal/day/${day}`, withKey(k, send({ body }, 'PUT')));
-        if (atServer.has(day)) atServer.set(day, body);
+        took(day, body, await call<{ body: string }>(`/api/journal/day/${day}`, withKey(k, saysOf(body, base))));
       } catch (err) {
         if (err instanceof ApiError && !err.status && canSeal()) return sealDay(day, body, base);
         if (!(err instanceof ApiError && err.status === 423)) throw err;
         // The door closed first: the text waits here, in memory, for the next PIN.
-        if (key && key !== k) await call(`/api/journal/day/${day}`, withKey(key, send({ body }, 'PUT')));
-        else orphans.set(day, body);
+        if (key && key !== k) took(day, body, await call<{ body: string }>(`/api/journal/day/${day}`, withKey(key, saysOf(body, base))));
+        else {
+          orphans.set(day, { body, base });
+          if (key) closed();
+        }
       }
     },
     (saved) => saved && !unsaved(`journal:${day}`) && saving.delete(day),

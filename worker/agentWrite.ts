@@ -32,6 +32,9 @@ export type Part =
   | ThingsPart
   /** A thing of the tray of Canvas: { kind, body, device }. */
   | { kind: 'tray'; id: string; name: string; before: Row | null; after: Row | null }
+  /** A text at the end of a day of the journal. It is not kept here, only how it can be known again
+   *  (`length`, `hash`), so the list of changes never has a word of the journal. */
+  | { kind: 'journal'; id: string; name: string; text?: string; length?: number; hash?: string }
   /** A tag that was deleted: what had it has the tag above it now. */
   | { kind: 'tagGone'; id: string; name: string; before: Row; had: Record<string, string[]> };
 
@@ -50,6 +53,7 @@ function pluginOf(p: Part): string {
   if (p.kind === 'event' || p.kind === 'eventTag' || p.kind === 'eventRole') return 'calendar';
   if (p.kind === 'note') return (p.after ?? p.before)?.kind === 'achievement' ? 'achievements' : 'meetings';
   if (p.kind === 'tag' || p.kind === 'tagGone') return 'tags';
+  if (p.kind === 'journal') return 'journal';
   if (p.kind === 'board' || p.kind === 'things' || p.kind === 'tray') return 'canvas';
   return p.kind === 'routine' || p.kind === 'mark' ? 'consistency' : 'notes';
 }
@@ -86,6 +90,7 @@ const DEVICE = 'agent';
 /** How long what an agent changed is kept. */
 export const CHANGES_KEPT_DAYS = 400;
 
+const sha256 = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const list = (v: unknown) => (Array.isArray(v) && v.length ? v : null);
 /** A field as its column has it. (The days left out of an event are a list; none is no list.) */
@@ -100,7 +105,9 @@ function changed(kind: Kind, from: Row | null, to: Row): string[] {
 /** A change (`c`) of a canvas that is locked now: its words are not told, and not exported. */
 export const ON_LOCKED = `(c.plugins LIKE '%"canvas"%' AND EXISTS (SELECT 1 FROM json_each(c.parts) AS p JOIN canvases AS b ON b.id = json_extract(p.value, '$.id') WHERE b.locked = 1))`;
 
-export function writer(db: D1, call: Call, agent: string): Writer {
+/** `open`: what is behind the PIN of Canvas, or of the journal, may be told and changed (the person gave
+ *  the PIN, or opened it to agents). */
+export function writer(db: D1, call: Call, agent: string, { canvas: open, journal }: { canvas: boolean; journal: boolean }): Writer {
   /** When these fields were changed, for the devices that change them too (merge.ts). */
   const edited = (kind: string, id: string, fields: string[], now: string): D1Stmt =>
     db
@@ -166,7 +173,9 @@ export function writer(db: D1, call: Call, agent: string): Writer {
 
   async function write(parts: Part[], what: string[]): Promise<{ id: string; failed: string[] }> {
     // (A row of the database has at most 2 MB.)
-    const kept = JSON.stringify(parts.map((p) => (p.kind === 'week' ? { ...p, ...touched(p.before, p.after) } : p.kind === 'things' ? { ...p, save: undefined, rev: undefined } : p)));
+    const marks = new Map<Part, object>();
+    for (const p of parts) if (p.kind === 'journal') marks.set(p, { kind: p.kind, id: p.id, name: p.name, length: p.text!.length, hash: await sha256(p.text!) });
+    const kept = JSON.stringify(parts.map((p) => marks.get(p) ?? ( (p.kind === 'week' ? { ...p, ...touched(p.before, p.after) } : p.kind === 'things' ? { ...p, save: undefined, rev: undefined } : p))));
     if (kept.length > 1_500_000 || parts.some((p) => p.kind === 'things' && JSON.stringify(p.save!.set).length > 1_800_000)) throw new TooMuch();
     const now = new Date().toISOString();
     const id = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -179,6 +188,14 @@ export function writer(db: D1, call: Call, agent: string): Writer {
       else if (p.kind === 'mark') stmts.push(...mark(p.id, p.day, p.after, now));
       else if (p.kind === 'things') stmts.push(...canvasSave(db, p.id, p.save!, now));
       else if (p.kind === 'tray') stmts.push(tray(p.id, p.after, now));
+      else if (p.kind === 'journal') {
+        stmts.push(
+          db
+            .prepare("INSERT INTO journal (day, body, created_at, updated_at) VALUES (?1, ?2, ?3, ?3) ON CONFLICT (day) DO UPDATE SET body = iif(trim(body, ' ' || char(10)) = '', ?2, rtrim(body, ' ' || char(10)) || char(10) || char(10) || ?2), updated_at = ?3")
+            .bind(p.id, p.text, now),
+          edited('journal', p.id, ['body'], now),
+        );
+      }
     }
     // (The notes of a week have a number of their save: another device may be ahead.)
     const savedWeeks: Extract<Part, { kind: 'week' }>[] = [];
@@ -193,7 +210,7 @@ export function writer(db: D1, call: Call, agent: string): Writer {
     // (A canvas that was changed or locked since the agent read it: not over that.)
     for (const p of parts) {
       if (p.kind !== 'things' || p.rev === undefined) continue;
-      if (!(await db.prepare('UPDATE canvases SET rev = rev + 1 WHERE id = ?1 AND rev = ?2 AND locked = 0 AND deleted_at IS NULL RETURNING id').bind(p.id, p.rev).first())) {
+      if (!(await db.prepare('UPDATE canvases SET rev = rev + 1 WHERE id = ?1 AND rev = ?2 AND (locked = 0 OR ?3) AND deleted_at IS NULL RETURNING id').bind(p.id, p.rev, open ? 1 : 0).first())) {
         for (const s of savedWeeks) await saveWeek(s.id, s.after, s.before);
         throw new Moved();
       }
@@ -221,7 +238,7 @@ export function writer(db: D1, call: Call, agent: string): Writer {
   // ---------- the list, and Undo ----------
 
   interface Kept { id: string; at: string; agent: string; what: string; plugins: string; parts: string; undone_at: string | null; shut?: number }
-  const out = (r: Kept): Change => ({ id: r.id, at: r.at, agent: r.agent, what: r.shut ? 'Something on a canvas that is locked now' : r.what, plugins: JSON.parse(r.plugins) as string[], undone: !!r.undone_at });
+  const out = (r: Kept): Change => ({ id: r.id, at: r.at, agent: r.agent, what: r.shut && !open ? 'Something on a canvas that is locked now' : r.what, plugins: JSON.parse(r.plugins) as string[], undone: !!r.undone_at });
 
   async function changes(most: number): Promise<Change[]> {
     return (await db.prepare(`SELECT id, at, agent, what, plugins, '' AS parts, undone_at, ${ON_LOCKED} AS shut FROM agent_changes AS c ORDER BY at DESC LIMIT ?`).bind(most).all<Kept>()).results.map(out);
@@ -244,7 +261,8 @@ export function writer(db: D1, call: Call, agent: string): Writer {
     if (!row) return null;
     if (row.undone_at) return { change: out(row), left: [] };
     // What was done to a canvas that was locked since stays as it is: it is behind the PIN.
-    if (row.shut) return { change: out(row), left: ['a canvas that is locked'] };
+    if (row.shut && !open) return { change: out(row), left: ['a canvas that is locked'] };
+    if (!journal && (JSON.parse(row.plugins) as string[]).includes('journal')) return { change: out(row), left: ['the journal, which is locked'] };
     const parts = (JSON.parse(row.parts) as Part[]).reverse();
     const now = new Date().toISOString();
     const left: string[] = [];
@@ -318,6 +336,18 @@ export function writer(db: D1, call: Call, agent: string): Writer {
         // (A canvas the agent made stays while something of the person is on it.)
         if (back.now.size) holds.add(p.id);
       } else if (p.kind === 'tray') stmts.push(tray(p.id, p.before, now));
+      else if (p.kind === 'journal') {
+        const n = p.length!;
+        const body = (await db.prepare('SELECT body FROM journal WHERE day = ?').bind(p.id).first<{ body: string }>())?.body ?? '';
+        // (Only while it still stands at the end, letter by letter.)
+        const before = body.slice(0, -n);
+        const stands = body.length >= n && /(^|\n\n)$/.test(before) && (await sha256(body.slice(-n))) === p.hash;
+        const rest = before.replace(/\s+$/, '');
+        // (And only if nobody saved it since it was read here.)
+        const gone = stands && (await (rest ? db.prepare('UPDATE journal SET body = ?2, updated_at = ?3 WHERE day = ?1 AND body = ?4 RETURNING day').bind(p.id, rest, now, body) : db.prepare('DELETE FROM journal WHERE day = ?1 AND body = ?2 RETURNING day').bind(p.id, body)).first());
+        if (gone) stmts.push(edited('journal', p.id, ['body'], now));
+        else left.push(p.name);
+      }
       else if (p.kind === 'week') {
         const page = await db.prepare('SELECT body FROM week_pages WHERE week = ?').bind(p.id).first<{ body: string }>();
         const is = page?.body ?? '';

@@ -35,6 +35,11 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, 
 export function mergeText(base: string, mine: string, theirs: string): string {
   if (mine === theirs || theirs === base) return mine;
   if (mine === base) return theirs;
+  // Only lines after the end were added there: they stay at the end, whatever changed before them (the
+  // last line of it may be the one that is being written).
+  const added = (t: string) => (base.trim() && t.startsWith(`${base}\n`) ? t.slice(base.length) : null);
+  const end = added(theirs);
+  if (end !== null && added(mine) === null) return mine.trim() ? mine.replace(/\n+$/, '') + end : end.replace(/^\n+/, '');
   const [o, a, b] = [base, mine, theirs].map((t) => (t ? t.split('\n') : []));
   const inA = new Map(common(o, a));
   const inB = new Map(common(o, b));

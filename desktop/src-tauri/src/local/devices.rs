@@ -71,6 +71,11 @@ impl Door {
             std::thread::spawn(move || {
                 while !shut.load(Ordering::SeqCst) {
                     let Ok(Some(ask)) = server.recv_timeout(Duration::from_millis(500)) else { continue };
+                    // (Dropped or answered, it would take memory for all that it says is still to come.)
+                    if ask.body_length().is_some_and(|n| n as u64 > 2 * MOST_BYTES) {
+                        std::mem::forget(ask);
+                        continue;
+                    }
                     let host = host.lock().unwrap().clone();
                     answer(&app, &host, &asking, ask);
                 }

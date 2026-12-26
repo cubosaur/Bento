@@ -25,6 +25,21 @@ interface Transformer {
   output(options: { format: 'image/webp'; quality: number }): Promise<{ response(): Response }>;
 }
 
+/** Makes a picture ready to be kept: the right way up, at most so large, and without anything that a
+ *  file carries beside it. (On a PC the app does it: desktop/src-tauri/src/local/pictures.rs.) */
+export type MakePicture = (bytes: Uint8Array, side: number, quality: number) => Promise<{ bytes: Uint8Array; type: string; w: number; h: number }>;
+/** The kinds of files it can read: a PC has nothing for HEIC. */
+export const kindsOf = (onPc: boolean): string => (onPc ? 'PNG, JPEG or WebP' : 'PNG, JPEG, WebP or HEIC');
+
+export const byCloudflare = (images: Images): MakePicture => async (bytes, side, quality) => {
+  const stream = (b: Uint8Array) => new Blob([b as Uint8Array<ArrayBuffer>]).stream();
+  const made = await images.input(stream(bytes)).transform({ width: side, height: side, fit: 'scale-down' }).output({ format: 'image/webp', quality });
+  const out = bareWebp(new Uint8Array(await made.response().arrayBuffer()));
+  const { width, height } = await images.info(stream(out));
+  if (!width || !height) throw new Error('a picture without a size');
+  return { bytes: out, type: 'image/webp', w: width, h: height };
+};
+
 /** Where the pictures of an address go. */
 export interface Goal {
   /** The id of the canvas; null: the tray. */
@@ -66,10 +81,10 @@ export async function isUploadOf(db: D1, path: string): Promise<boolean> {
 
 const answer = (status: number, text: string) => new Response(`${text}\n`, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 
-function kindOf(b: Uint8Array): 'picture' | 'gif' | 'other' {
+function kindOf(b: Uint8Array): 'picture' | 'heic' | 'gif' | 'other' {
   const at = (i: number, text: string) => [...text].every((c, k) => b[i + k] === c.charCodeAt(0));
   if (at(1, 'PNG\r\n') || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) || (at(0, 'RIFF') && at(8, 'WEBP'))) return 'picture';
-  if (at(4, 'ftyp') && ['heic', 'heix', 'heif', 'mif1', 'msf1'].some((t) => at(8, t))) return 'picture';
+  if (at(4, 'ftyp') && ['heic', 'heix', 'heif', 'mif1', 'msf1'].some((t) => at(8, t))) return 'heic';
   return at(0, 'GIF8') ? 'gif' : 'other';
 }
 
@@ -103,24 +118,18 @@ export function bareWebp(b: Uint8Array): Uint8Array {
 }
 
 /** The picture and its two smaller copies, stored. */
-async function keep(images: Images, media: R2, bytes: Uint8Array): Promise<Sent> {
-  const stream = (b: Uint8Array) => new Blob([b as Uint8Array<ArrayBuffer>]).stream();
-  const make = async (from: Uint8Array, side: number, quality: number) => {
-    const made = await images.input(stream(from)).transform({ width: side, height: side, fit: 'scale-down' }).output({ format: 'image/webp', quality });
-    return bareWebp(new Uint8Array(await made.response().arrayBuffer()));
-  };
+async function keep(make: MakePicture, media: R2, bytes: Uint8Array): Promise<Sent> {
   const big = await make(bytes, IMAGE_MAX_SIDE, 90);
-  const [{ width, height }, mid, small] = await Promise.all([images.info(stream(big)), make(big, PREVIEW_MAX_SIDE, 82), make(big, THUMB_MAX_SIDE, 82)]);
-  if (!width || !height) throw new Error('a picture without a size');
+  const [mid, small] = await Promise.all([make(big.bytes, PREVIEW_MAX_SIDE, 82), make(big.bytes, THUMB_MAX_SIDE, 82)]);
   const asset = crypto.randomUUID();
-  await Promise.all([[asset, big] as const, [`${asset}-m`, mid] as const, [`${asset}-s`, small] as const].map(([id, b]) => media.put(`img/${id}`, b.buffer as ArrayBuffer, { httpMetadata: { contentType: 'image/webp' } })));
-  return { asset, w: width, h: height };
+  await Promise.all([[asset, big] as const, [`${asset}-m`, mid] as const, [`${asset}-s`, small] as const].map(([id, p]) => media.put(`img/${id}`, p.bytes.buffer.slice(p.bytes.byteOffset, p.bytes.byteOffset + p.bytes.byteLength) as ArrayBuffer, { httpMetadata: { contentType: p.type } })));
+  return { asset, w: big.w, h: big.h };
 }
 
 /** `place` puts the pictures where they go, once all are there. */
-export async function handleUpload(request: Request, db: D1, media: R2, images: Images | undefined, place: (goal: Goal, sent: Sent[], agent: string) => Promise<void>): Promise<Response> {
+export async function handleUpload(request: Request, db: D1, media: R2, make: MakePicture | undefined, onPc: boolean, place: (goal: Goal, sent: Sent[], agent: string) => Promise<void>): Promise<Response> {
   const path = new URL(request.url).pathname.match(PATH);
-  if (!path || !images) return answer(404, 'Not found');
+  if (!path || !make) return answer(404, 'Not found');
   if (request.method !== 'PUT') return answer(405, 'Send the file with PUT (curl -T).');
   const id = await hashOf(path[1]);
   const slot = `$."${path[2]}"`;
@@ -139,16 +148,16 @@ export async function handleUpload(request: Request, db: D1, media: R2, images: 
   try {
     const bytes = new Uint8Array(await request.arrayBuffer());
     const kind = kindOf(bytes);
-    const wrong = !bytes.length ? 'The file is empty.' : bytes.length > MOST_BYTES ? 'The file is larger than 20 MB.' : kind === 'gif' ? 'GIFs cannot be added yet.' : kind === 'other' ? 'This is no PNG, JPEG, WebP or HEIC picture.' : null;
+    const wrong = !bytes.length ? 'The file is empty.' : bytes.length > MOST_BYTES ? 'The file is larger than 20 MB.' : kind === 'gif' ? 'GIFs cannot be added yet.' : kind === 'other' || (kind === 'heic' && onPc) ? `Only ${kindsOf(onPc)} here.` : null;
     if (wrong) {
       await free();
       return answer(bytes.length > MOST_BYTES ? 413 : 415, wrong);
     }
-    sent = await keep(images, media, bytes);
+    sent = await keep(make, media, bytes);
   } catch (err) {
     console.error(err);
     await free();
-    return answer(422, 'The picture could not be read. (A server can also have used up its free pictures of the month.)');
+    return answer(422, `The picture could not be read${onPc ? ', or it is too large.' : '. (A server can also have used up its free pictures of the month.)'}`);
   }
   const { got } = (await db.prepare('UPDATE agent_uploads SET got = json_set(got, ?2, json(?3)) WHERE id = ?1 RETURNING got').bind(id, slot, JSON.stringify(sent)).first<{ got: string }>())!;
   const all = Object.entries(JSON.parse(got) as Record<string, Sent | number>).filter((e): e is [string, Sent] => typeof e[1] === 'object').sort((a, b) => Number(a[0]) - Number(b[0]));

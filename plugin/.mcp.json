@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "bento": {
+      "type": "http",
+      "url": "${user_config.address}",
+      "headers": { "X-Bento-Key": "${user_config.key}" }
+    }
+  }
+}

@@ -3,11 +3,15 @@
 //! file for the data and a folder for the pictures (store.rs). The windows ask it through a protocol
 //! of the app (http://bento.localhost): no port is open for it, so nothing else on this PC or in the
 //! network can ask. Other devices of the person get a door of their own, only when it is turned on
-//! (devices.rs).
+//! (devices.rs), and so do agents (agents.rs).
 
+pub mod agents;
+pub mod camera;
 pub mod crypto;
 pub mod devices;
 pub mod engine;
+pub mod http;
+pub mod pictures;
 pub mod store;
 pub mod tailscale;
 
@@ -80,6 +84,16 @@ impl Local {
             return Answer::text(405, "text/plain", "not allowed");
         }
         file_of_page(app, &path)
+    }
+
+    /// A question of an agent (agents.rs): only its door asks here, for `/mcp` and `/upload/`.
+    pub fn agent(&self, ask: Ask) -> Answer {
+        // (The door looked already. Here once more, at the address as the server reads it.)
+        let path = path_of(&ask.url);
+        if path != "/mcp" && !path.starts_with("/upload/") {
+            return Answer::text(404, "text/plain", "Not found");
+        }
+        self.engine.ask(ask)
     }
 
     /// Runs what the server does by the clock: the copy of the night, and Garmin every hour.

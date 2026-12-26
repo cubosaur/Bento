@@ -37,7 +37,7 @@ export const TABLES: Record<string, number> = {
   // (Not agent_uploads: addresses of one server, good for minutes.)
 };
 /** What belongs to one server alone. */
-const NOT = new Set(['home', 'seal', 'last_backup']);
+const NOT = new Set(['home', 'seal', 'last_backup', 'agentDoors']);
 /** The locks: only the PIN and the choices of the person go, never an open door. */
 const LOCKS = new Set(['journal', 'cycle', 'canvas']);
 

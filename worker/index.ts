@@ -97,11 +97,12 @@ import pkg from '../package.json';
 import { pastWith, repeatsOn, type PastRule, type SeriesRule } from '../shared/series';
 import { canvasSave } from './canvasParts';
 import type { Camera } from './canvasView';
-import { clearUploads, handleUpload, isUploadOf, openUpload, type Images } from './upload';
+import { byCloudflare, clearUploads, handleUpload, isUploadOf, kindsOf, openUpload, type Images, type MakePicture } from './upload';
 import type { D1, D1Stmt, R2 } from './db';
 import { ACCESS_HEADER, AccessError, createVerifier, type Verifier } from './access';
 import type { Found } from './agentKit';
 import { placePictures } from './agentCanvas';
+import type { Doors } from './agentKit';
 import { agentTalk, openTo, type Opened } from './agents';
 import { ON_LOCKED, CHANGES_KEPT_DAYS, writer } from './agentWrite';
 import { GARMIN, garminGet, garminToken, GarminError, readActivities, readAge, readBattery, readDays, readFood, readHeart, readHrv, readHrvNight, readMoving, readNights, readOxygen, readVo2, readWeight, readZones, type Activity } from './garmin';
@@ -126,6 +127,9 @@ export interface Env {
    *  `device`: another device of the person asks, not a window of that PC. `proven`: when the person
    *  last showed Windows that it is them. (A function: no setting of a server can be one.) */
   LOCAL?: () => { device: boolean; proven: number };
+  /** What agents need there: a picture made ready, and a camera for the page that draws a canvas. */
+  PICTURES?: MakePicture;
+  CAMERA?: { file(path: string): Promise<string | undefined>; shoot(html: string, width: number, height: number): Promise<Uint8Array> };
   /** There the copy of the night is one of the whole data file. */
   COPY?: () => void;
   /** The address where agents ask (/mcp, and nothing else is there): a hostname with an Access
@@ -250,13 +254,15 @@ function asksAsAgent(url: URL, env: Env): boolean {
   if (env.AGENTS_HOST === 'here' || typeof env.LOCAL === 'function') return url.pathname === '/mcp';
   return !!env.AGENTS_HOST && url.origin === `https://${env.AGENTS_HOST}`;
 }
-/** Where the person tells an agent to go; empty: there is no way in. */
-const agentsAt = (env: Env, origin: string): string => (env.AGENTS_HOST ? `${env.AGENTS_HOST === 'here' ? origin : `https://${env.AGENTS_HOST}`}/mcp` : '');
+/** Where the person tells an agent to go; empty: there is no way in. "pc": the app knows (local/agents.rs). */
+const agentsAt = (env: Env, origin: string): string => (typeof env.LOCAL === 'function' ? 'pc' : env.AGENTS_HOST ? `${env.AGENTS_HOST === 'here' ? origin : `https://${env.AGENTS_HOST}`}/mcp` : '');
 
 /** Where an agent sends pictures; empty: nowhere. */
-const uploadsAt = (env: Env, origin: string): string => (!env.UPLOAD_HOST || !env.IMAGES ? '' : env.UPLOAD_HOST === 'here' ? origin : `https://${env.UPLOAD_HOST}`);
+const uploadsAt = (env: Env, origin: string): string => (env.PICTURES ? origin : !env.UPLOAD_HOST || !env.IMAGES ? '' : env.UPLOAD_HOST === 'here' ? origin : `https://${env.UPLOAD_HOST}`);
 /** A request to that address. ("here" is for a server of this PC alone.) */
 function isUpload(request: Request, url: URL, env: Env): boolean {
+  // (On a PC only the door for agents leads here: local/agents.rs.)
+  if (typeof env.LOCAL === 'function') return url.pathname.startsWith('/upload/');
   if (!env.UPLOAD_HOST) return false;
   return env.UPLOAD_HOST === 'here' ? url.pathname.startsWith('/upload/') && isDev(request, env) : url.hostname === env.UPLOAD_HOST;
 }
@@ -1152,9 +1158,13 @@ async function editLock<T extends object>(env: Env, key: string, parse: (raw: st
 
 const editJournal = (env: Env, change: (meta: JournalMeta) => void) => editLock(env, 'journal', parseJournal, change);
 
+/** Questions from inside (the tools of agents), with what the person opened to agents: they need no
+ *  key. A request from outside is never one of these objects. */
+const fromInside = new WeakMap<Request, Doors>();
+
 /** Is the journal open for this request: no PIN is set, or it has the key of an open door. */
 async function journalOpen(request: Request, meta: JournalMeta): Promise<boolean> {
-  if (!meta.pin) return true;
+  if (!meta.pin || fromInside.get(request)?.journal) return true;
   const key = request.headers.get(JOURNAL_KEY);
   if (!key || !/^[0-9a-f]{64}$/.test(key)) return false;
   const h = await sha256(key);
@@ -1421,7 +1431,14 @@ async function handleJournal(request: Request, env: Env, url: URL): Promise<Resp
     if (!open) return locked();
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
-    if (!isDate(from) || !isDate(to) || to < from || to > addDays(from, 62)) throw new HttpError(400, 'from and to must be dates, at most two months apart');
+    const find = url.searchParams.get('find')?.trim();
+    if (!isDate(from) || !isDate(to) || to < from || (!find && to > addDays(from, 62))) throw new HttpError(400, 'from and to must be dates, at most two months apart');
+    // The days with these words, the last first (agentPrivate.ts).
+    if (find) {
+      const forms = wordForms(find);
+      const hit = await env.DB.prepare(`SELECT day, body, updated_at FROM journal WHERE day BETWEEN ?1 AND ?2 AND ${hasWords(forms, 'body')} ORDER BY day DESC LIMIT 101`).bind(from, to, ...forms).all<{ day: string; body: string; updated_at: string }>();
+      return json(200, { days: hit.results.map((r) => ({ day: r.day, body: r.body, updatedAt: r.updated_at })) });
+    }
     const rows = await env.DB.prepare('SELECT day, body, updated_at FROM journal WHERE day BETWEEN ?1 AND ?2 ORDER BY day').bind(from, to).all<{ day: string; body: string; updated_at: string }>();
     return json(200, { days: rows.results.map((r) => ({ day: r.day, body: r.body, updatedAt: r.updated_at })) });
   }
@@ -1560,7 +1577,8 @@ const editCycle = (env: Env, change: (meta: CycleMeta) => void) => editLock(env,
 
 /** Is this lock open for the request: no PIN is set, or its header has the key of an open door. */
 async function doorOpen(request: Request, header: string, lock: PinLock): Promise<boolean> {
-  if (!lock.pin) return true;
+  const door = header === CYCLE_KEY ? 'cycle' : 'canvas';
+  if (!lock.pin || fromInside.get(request)?.[door]) return true;
   const key = request.headers.get(header);
   if (!key || !/^[0-9a-f]{64}$/.test(key)) return false;
   const h = await sha256(key);
@@ -2730,7 +2748,7 @@ async function exportAll(env: Env, journal: boolean, cycle: boolean, fitness: bo
     env.DB.prepare('SELECT * FROM canvas_groups ORDER BY sort').all(),
     env.DB.prepare('SELECT * FROM canvas_tray WHERE deleted_at IS NULL ORDER BY created_at').all(),
     // (They have the words of what they changed: of a locked canvas only with it.)
-    env.DB.prepare(`SELECT * FROM agent_changes AS c ${locked ? '' : `WHERE NOT ${ON_LOCKED}`} ORDER BY at`).all(),
+    env.DB.prepare(`SELECT * FROM agent_changes AS c WHERE ${locked ? 1 : `NOT ${ON_LOCKED}`} AND ${journal ? 1 : `c.plugins NOT LIKE '%"journal"%'`} ORDER BY at`).all(),
   ]);
   const journalDays = journalRes?.results;
   const cycleDays = cycleRes?.results;
@@ -2825,9 +2843,13 @@ async function handleApi(request: Request, env: Env, email: string): Promise<Res
   if (path === '/api/move' || path.startsWith('/api/move/')) return handleMove(request, env, url);
   const sealed = path.match(/^\/api\/sealed\/(journal|cycle)$/);
   if (sealed && method === 'POST') return handleSealed(request, env, sealed[1]);
-  if (path === '/api/journal' || path.startsWith('/api/journal/')) return handleJournal(request, env, url);
-  if (path === '/api/cycle' || path.startsWith('/api/cycle/')) return handleCycle(request, env, url);
-  if (path === '/api/canvas' || path.startsWith('/api/canvas/')) return handleCanvas(request, env, url);
+  const behind = path.match(/^\/api\/(journal|cycle|canvas)(?:\/|$)/)?.[1] as Door | undefined;
+  if (behind) {
+    const res = await { journal: handleJournal, cycle: handleCycle, canvas: handleCanvas }[behind](request, env, url);
+    // Forgot PIN: what is open to agents closes. (With another PIN it is closed anyway: getDoors.)
+    if (res.ok && path.endsWith('/reset')) await shutDoors(env, [behind]);
+    return res;
+  }
   if (path === '/api/routines' || path.startsWith('/api/routines/')) return handleRoutines(request, env, path);
   if (path === '/api/fitness' || path.startsWith('/api/fitness/')) return handleFitness(request, env, url);
 
@@ -2900,7 +2922,7 @@ async function handleApi(request: Request, env: Env, email: string): Promise<Res
   }
 
   if (path === '/api/tags' && method === 'GET') return json(200, { tags: await listTags(env) });
-  if (path === '/api/agents' || path === '/api/agents/undo') return handleAgentChanges(request, env, url, email);
+  if (path === '/api/agents' || path === '/api/agents/undo' || path === '/api/agents/doors') return handleAgentChanges(request, env, url, email);
 
   // What has a tag, by ids: kept when an agent deletes it, for Undo (agentWrite.ts).
   const had = path.match(/^\/api\/tags\/([\w-]{1,64})\/had$/);
@@ -2968,9 +2990,17 @@ async function handleApi(request: Request, env: Env, email: string): Promise<Res
 
   if (path === '/api/plugins' && method === 'PUT') {
     const body = await readJson(request);
-    return json(200, await putPlugins(env, sentOf(request, body), body));
+    const now = await putPlugins(env, sentOf(request, body), body);
+    // (Turned on again it is not open to agents by what was said before.)
+    const gone = (Object.keys(DOORS) as Door[]).filter((d) => now.off.includes(d));
+    if (gone.length) await shutDoors(env, gone);
+    return json(200, now);
   }
-  if (path === '/api/prefs' && method === 'PUT') return json(200, await putPrefs(env, await readJson(request)));
+  if (path === '/api/prefs' && method === 'PUT') {
+    const body = await readJson(request);
+    if ((body.set as Record<string, unknown> | undefined)?.['agents.on'] === false) await shutDoors(env, ['journal', 'cycle', 'canvas']);
+    return json(200, await putPrefs(env, body));
+  }
   if ((path === '/api/event-tags' || path === '/api/event-roles') && method === 'PUT') {
     const body = await readJson(request);
     return json(200, await (path === '/api/event-tags' ? putEventTags : putEventRoles)(env, sentOf(request, body), body));
@@ -2991,11 +3021,16 @@ async function handleApi(request: Request, env: Env, email: string): Promise<Res
   throw new HttpError(404, 'no such API route');
 }
 
-/** What has these words, the newest first (agentRead.ts). Of a locked canvas only its name. */
-async function searchAll(env: Env, words: string, kinds: Found['kind'][], from: string, to: string): Promise<Found[]> {
-  // (LIKE knows small and capital letters only of the English alphabet.)
-  const forms = [...new Set([words, words.toLowerCase(), words.toUpperCase(), words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()])].map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`);
-  const has = (...cols: string[]) => `(${cols.flatMap((c) => forms.map((_, i) => `${c} LIKE ?${i + 3} ESCAPE '\\'`)).join(' OR ')})`;
+/** Words as they may stand: SQLite knows small and capital letters only of the English alphabet. */
+const wordForms = (words: string): string[] => [...new Set([words, words.toLowerCase(), words.toUpperCase(), words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()])];
+/** One of these columns has one of the forms (bound from ?3 on). Not LIKE: Cloudflare takes only 50 bytes there. */
+const hasWords = (forms: string[], ...cols: string[]): string => `(${cols.flatMap((c) => forms.map((_, i) => `instr(lower(${c}), lower(?${i + 3})) > 0`)).join(' OR ')})`;
+
+/** What has these words, the newest first (agentRead.ts). Of a locked canvas only its name, unless those
+ *  are open (`locked`). */
+async function searchAll(env: Env, words: string, kinds: Found['kind'][], from: string, to: string, locked = false): Promise<Found[]> {
+  const forms = wordForms(words);
+  const has = (...cols: string[]) => hasWords(forms, ...cols);
   const day = (col: string) => `${col} BETWEEN ?1 AND ?2`;
   const QUERIES: Record<Found['kind'], string> = {
     task: `SELECT 'task' AS kind, day, text AS title, '' AS body, state, tag_id AS tagId FROM items WHERE deleted_at IS NULL AND ${day('day')} AND ${has('text')} ORDER BY day DESC LIMIT 60`,
@@ -3004,27 +3039,92 @@ async function searchAll(env: Env, words: string, kinds: Found['kind'][], from: 
     achievement: `SELECT 'achievement' AS kind, day, title, body, tag_id AS tagId FROM notes WHERE kind = 'achievement' AND deleted_at IS NULL AND ${day('day')} AND ${has('title', 'body')} ORDER BY day DESC LIMIT 60`,
     week: `SELECT 'week' AS kind, week AS day, '' AS title, body FROM week_pages WHERE ${day("date(week, '+6 days')")} AND ${has('body')} ORDER BY week DESC LIMIT 40`,
     // (Its day is when it was changed last: a canvas has no day of its own.)
-    canvas: `SELECT 'canvas' AS kind, substr(changed_at, 1, 10) AS day, name AS title, iif(locked, '', words) AS body FROM canvases WHERE deleted_at IS NULL AND ${day('substr(changed_at, 1, 10)')} AND (${has('name')} OR (locked = 0 AND ${has('words')})) ORDER BY changed_at DESC LIMIT 40`,
+    canvas: `SELECT 'canvas' AS kind, substr(changed_at, 1, 10) AS day, name AS title, iif(locked AND NOT ${locked ? 1 : 0}, '', words) AS body FROM canvases WHERE deleted_at IS NULL AND ${day('substr(changed_at, 1, 10)')} AND (${has('name')} OR (${locked ? 1 : 'locked = 0'} AND ${has('words')})) ORDER BY changed_at DESC LIMIT 40`,
   };
   const all = (await env.DB.batch(kinds.map((k) => env.DB.prepare(QUERIES[k]).bind(from, to, ...forms)))) as { results: Found[] }[];
   return all.flatMap((r) => r.results);
 }
 
 /** Asks a route from inside, as a page does; what is wrong comes as an answer. */
-const ownCall = (env: Env, email: string, origin: string) => async (path: string, method = 'GET', body?: unknown): Promise<Response> => {
+const ownCall = (env: Env, email: string, origin: string, doors?: Doors) => async (path: string, method = 'GET', body?: unknown): Promise<Response> => {
   try {
-    return await handleApi(new Request(origin + path, { method, headers: { 'X-Bento-Device': 'agent' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), env, email);
+    const request = new Request(origin + path, { method, headers: { 'X-Bento-Device': 'agent' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    if (doors) fromInside.set(request, doors);
+    return await handleApi(request, env, email);
   } catch (err) {
     if (err instanceof HttpError) return json(err.status, { error: err.message });
     throw err;
   }
 };
 
+// ---------- what is private, for agents ----------
+
+/* The journal, Health and the locked canvases are closed to agents, also without a PIN. The person opens
+ * one of them for an hour (Settings, Agents), with its PIN when it has one; it closes by itself, by a
+ * click, and with every change of that PIN. (meta, key 'agentDoors': until when each is open, in ms.) */
+
+const DOOR_MS = 60 * 60 * 1000;
+const DOORS = { journal: 'journal', cycle: 'cycle', canvas: 'canvas' } as const;
+type Door = keyof typeof DOORS;
+const isDoor = (v: unknown): v is Door => typeof v === 'string' && Object.hasOwn(DOORS, v);
+
+/** What is kept: until when, and the PIN it was opened with ('' : none). With another PIN it is closed. */
+type KeptDoors = Record<Door, { until: number; pin: string }>;
+function parseDoors(raw: string | null | undefined): KeptDoors {
+  const kept = (parseJson(raw) ?? {}) as Partial<Record<Door, { until?: unknown; pin?: unknown }>>;
+  const now = Date.now();
+  const one = (d: Door) => {
+    const { until, pin } = kept[d] ?? {};
+    // (Never longer than an hour from now, whatever stands there.)
+    return typeof until === 'number' && until > now && until <= now + DOOR_MS && typeof pin === 'string' ? { until, pin } : { until: 0, pin: '' };
+  };
+  return { journal: one('journal'), cycle: one('cycle'), canvas: one('canvas') };
+}
+const editDoors = (env: Env, change: (doors: KeptDoors) => void) => editLock(env, 'agentDoors', parseDoors, change);
+const shutDoors = (env: Env, which: readonly Door[]) => editDoors(env, (d) => which.forEach((w) => (d[w] = { until: 0, pin: '' })));
+
+/** What is open now, and which of the three have a PIN. All of it is read at one moment. */
+async function getDoors(env: Env): Promise<{ until: Doors; pins: Record<Door, boolean> }> {
+  const rows = (await env.DB.prepare("SELECT key, value FROM meta WHERE key IN ('agentDoors', 'journal', 'cycle', 'canvas')").all<{ key: string; value: string }>()).results;
+  const of = (key: string) => rows.find((r) => r.key === key)?.value;
+  const hash = { journal: parseJournal(of('journal')).pin?.hash ?? '', cycle: parseCycle(of('cycle') ?? null).pin?.hash ?? '', canvas: parseCanvas(of('canvas')).pin?.hash ?? '' };
+  const kept = parseDoors(of('agentDoors'));
+  const until = (d: Door) => (kept[d].pin === hash[d] ? kept[d].until : 0);
+  return { until: { journal: until('journal'), cycle: until('cycle'), canvas: until('canvas') }, pins: { journal: !!hash.journal, cycle: !!hash.cycle, canvas: !!hash.canvas } };
+}
+
+async function handleDoors(request: Request, env: Env): Promise<Response> {
+  if (request.method === 'GET') {
+    const n = await env.DB.prepare('SELECT count(*) AS n FROM canvases WHERE locked = 1 AND deleted_at IS NULL').first<{ n: number }>();
+    return json(200, { ...(await getDoors(env)), now: Date.now(), lockedCanvases: n?.n ?? 0 });
+  }
+  if (request.method !== 'POST') throw new HttpError(404, 'no such API route');
+  const { what, open, pin } = await readJson(request);
+  if (!isDoor(what)) throw new HttpError(400, 'what must be journal, cycle or canvas');
+  if (open === true) {
+    const lock: PinLock = what === 'journal' ? await getJournal(env) : what === 'cycle' ? await getCycle(env) : await getCanvasMeta(env);
+    const parse = { journal: parseJournal, cycle: parseCycle, canvas: parseCanvas }[what] as (raw: string | null) => PinLock;
+    if (lock.pin) {
+      const wrong = await checkPin(env, what, lock, parse, pin);
+      if (wrong) return wrong;
+    }
+    // (With the PIN that was given, or none: is it another one by now, the door is closed.)
+    const hash = lock.pin?.hash ?? '';
+    await editDoors(env, (d) => (d[what] = { until: Date.now() + DOOR_MS, pin: hash }));
+  } else await shutDoors(env, [what]);
+  return json(200, { ...(await getDoors(env)), now: Date.now() });
+}
+
 /** What agents changed (Settings, Agents), and its Undo. */
 async function handleAgentChanges(request: Request, env: Env, url: URL, email: string): Promise<Response> {
+  if (url.pathname === '/api/agents/doors') return handleDoors(request, env);
+  // (With its key also what was done behind a lock: src/lib/doors.ts.)
+  const [j, v] = await Promise.all([getJournal(env), getCanvasMeta(env)]);
+  const open = { journal: await journalOpen(request, j), canvas: await doorOpen(request, CANVAS_KEY, v) };
+  const doors: Doors = { journal: open.journal ? 1 : 0, cycle: 0, canvas: open.canvas ? 1 : 0 };
   if (url.pathname === '/api/agents' && request.method === 'GET') {
     const row = await env.DB.prepare('SELECT max(updated_at) AS at FROM agent_changes').first<{ at: string | null }>();
-    const w = writer(env.DB, ownCall(env, email, url.origin), '');
+    const w = writer(env.DB, ownCall(env, email, url.origin, doors), '', open);
     const news = url.searchParams.get('news');
     if (news === null) return json(200, { at: row?.at ?? '', changes: await w.list(50) });
     // An open page asks this every few seconds: the changes are read only when there is one.
@@ -3033,7 +3133,7 @@ async function handleAgentChanges(request: Request, env: Env, url: URL, email: s
   if (url.pathname === '/api/agents/undo' && request.method === 'POST') {
     const { id } = await readJson(request);
     if (typeof id !== 'string') throw new HttpError(400, 'id is missing');
-    const got = await writer(env.DB, ownCall(env, email, url.origin), '').undo(id);
+    const got = await writer(env.DB, ownCall(env, email, url.origin, doors), '', open).undo(id);
     if (!got) throw new HttpError(404, 'no such change');
     return json(200, got);
   }
@@ -3042,6 +3142,15 @@ async function handleAgentChanges(request: Request, env: Env, url: URL, email: s
 
 /** How this server takes the picture of a page (canvasView.ts). */
 function cameraOf(env: Env, origin: string): Camera | undefined {
+  const { CAMERA } = env;
+  if (CAMERA) {
+    const file = async (path: string) => {
+      const text = await CAMERA.file(path);
+      if (text === undefined || text === null) throw new Error(`${path} is missing`);
+      return text;
+    };
+    return { file, shoot: async (html, width, height) => ({ bytes: await CAMERA.shoot(html, width, height), type: 'image/png' }) };
+  }
   const local = env.DEV_ACCESS_BYPASS === 'local-only' && /^http:\/\/127\.0\.0\.1:\d+$/.test(env.CAMERA_HOST ?? '') ? env.CAMERA_HOST! : null;
   const ask = (options: object) => (local ? fetch(local, { method: 'POST', body: JSON.stringify(options) }) : env.BROWSER!.quickAction('screenshot', options));
   if (!local && !env.BROWSER) return undefined;
@@ -3073,18 +3182,22 @@ function cameraOf(env: Env, origin: string): Camera | undefined {
 /** Bento for an agent of this name. Its tools ask the routes above, as a page without the key of any
  *  lock. */
 async function openedFor(env: Env, email: string, origin: string, agent: string): Promise<Opened> {
-  const [prefs, plugins] = await Promise.all([getPrefs(env), getPlugins(env)]);
-  const ask = ownCall(env, email, origin);
+  const [prefs, plugins, { until: kept }] = await Promise.all([getPrefs(env), getPlugins(env), getDoors(env)]);
+  const is = (door: Door) => (plugins.off.includes(door) ? 0 : kept[door]);
+  const doors: Doors = { journal: is('journal'), cycle: is('cycle'), canvas: is('canvas') };
+  const ask = ownCall(env, email, origin, doors);
   const at = uploadsAt(env, origin);
   return {
     version: VERSION,
     off: plugins.off,
     prefs,
     ask,
-    search: (...what) => searchAll(env, ...what),
-    writer: writer(env.DB, ask, agent),
+    search: (...what) => searchAll(env, ...what, !!doors.canvas),
+    writer: writer(env.DB, ask, agent, { canvas: !!doors.canvas, journal: !!doors.journal }),
+    doors,
     camera: cameraOf(env, origin),
     upload: at ? async (goal) => `${at}/upload/${await openUpload(env.DB, agent, goal)}` : undefined,
+    pictures: kindsOf(!!env.PICTURES),
   };
 }
 
@@ -3111,7 +3224,7 @@ export default {
           env = its;
           break;
         }
-        return await handleUpload(request, env.DB, env.MEDIA, env.IMAGES, async (goal, sent, name) => {
+        return await handleUpload(request, env.DB, env.MEDIA, env.PICTURES ?? (env.IMAGES && byCloudflare(env.IMAGES)), !!env.PICTURES, async (goal, sent, name) => {
           const bento = openTo(await openedFor(env, '', url.origin, name));
           if (!bento) throw new ToolError('The person does not let agents in any more.');
           return placePictures(bento, goal, sent);

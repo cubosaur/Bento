@@ -1,5 +1,8 @@
 import { ApiError, call } from './api';
 import { bootAgain, bootSignal } from './boot';
+import { doorKeys } from './doors';
+import { hosting } from './hosting';
+import type { PinAnswer } from './pinLock';
 import { hasKept, syncedFields } from './prefs';
 import { Signal, toast } from './signal';
 
@@ -43,7 +46,8 @@ function read(): AgentPrefs {
 }
 
 export const agentPrefs = new Signal<AgentPrefs>(read());
-/** The address agents are told; empty: this Bento has no door for them. */
+/** The address agents are told; empty: this Bento has no door for them; "pc": it is on a PC, and the
+ *  Windows app has the door (lib/hosting.ts). */
 export const agentsAt = new Signal('');
 
 function keep(change: Partial<AgentPrefs>): void {
@@ -77,6 +81,13 @@ agentPrefs.subscribe(soon);
 agentsAt.subscribe(soon);
 
 bootSignal('agents', agentsAt);
+
+// On a PC the app opens its door for agents while they are let in, and closes it else.
+function tellApp(): void {
+  if (agentsAt.value === 'pc') void hosting?.agentsOn?.(agentPrefs.value.on);
+}
+agentPrefs.subscribe(tellApp);
+agentsAt.subscribe(tellApp);
 
 // ---------- what they changed ----------
 
@@ -117,7 +128,7 @@ async function look(): Promise<void> {
   if (looking || !agentsAt.value || !on || !change || document.visibilityState !== 'visible') return;
   looking = true;
   try {
-    const { at, changes } = await call<{ at: string; changes: AgentChange[] }>(`/api/agents?news=${seen ?? '~'}`);
+    const { at, changes } = await call<{ at: string; changes: AgentChange[] }>(`/api/agents?news=${seen ?? '~'}`, { headers: doorKeys() });
     const before = seen;
     seen = at;
     // (The first answer: the page has just read everything.)
@@ -139,17 +150,47 @@ window.setInterval(() => void look(), LOOK_MS);
 window.addEventListener('focus', () => void look());
 document.addEventListener('visibilitychange', () => void look());
 
-export const agentChanges = async (): Promise<AgentChange[]> => (await call<{ changes: AgentChange[] }>('/api/agents')).changes;
+export const agentChanges = async (): Promise<AgentChange[]> => (await call<{ changes: AgentChange[] }>('/api/agents', { headers: doorKeys() })).changes;
 
 /** Take a change of an agent back. What the person changed since stays. */
 export async function undoAgentChange(id: string): Promise<void> {
   try {
-    const { left, change } = await call<{ left: string[]; change: AgentChange }>('/api/agents/undo', { method: 'POST', body: JSON.stringify({ id }) });
-    if (!change.undone) return void toast('That canvas is locked.', true);
+    const { left, change } = await call<{ left: string[]; change: AgentChange }>('/api/agents/undo', { method: 'POST', body: JSON.stringify({ id }), headers: doorKeys() });
+    if (!change.undone) return void toast('It is locked: open it with its PIN first.', true);
     toast(left.length ? `Undone. Changed since, so it stays: ${left.join(', ')}.` : 'Undone.', false, { kind: 'agent' });
     readAll();
     void look();
   } catch (err) {
     toast(`That could not be undone: ${err instanceof ApiError ? err.message : 'no connection'}.`, true);
+  }
+}
+
+// ---------- what is private ----------
+
+/** The journal, Health and the locked canvases are closed to agents until the person opens one of them,
+ *  for an hour (worker/index.ts, "agentDoors"). */
+export type Private = 'journal' | 'cycle' | 'canvas';
+export interface Doors {
+  /** Until when each is open (ms); 0: closed. */
+  until: Record<Private, number>;
+  /** It has a PIN: opening asks for it. */
+  pins: Record<Private, boolean>;
+  lockedCanvases: number;
+}
+type Said = { until: Doors['until']; now: number };
+/** In the time of this device: its clock may be another one than the server's. */
+const here = <T extends Said>(out: T): T => ({ ...out, until: Object.fromEntries(Object.entries(out.until).map(([k, t]) => [k, t && t - out.now + Date.now()])) as Doors['until'] });
+export const agentDoors = async (): Promise<Doors> => here(await call<Doors & Said>('/api/agents/doors'));
+
+/** Opens one of them for an hour, or closes it. */
+export async function setAgentDoor(what: Private, open: boolean, pin?: string): Promise<{ until: Doors['until'] } | (PinAnswer & { ok: false })> {
+  try {
+    return here(await call<Said>('/api/agents/doors', { method: 'POST', body: JSON.stringify({ what, open, pin }) }));
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 401 || err.status === 429)) {
+      const said = (err.body ?? {}) as { left?: number; wait?: number };
+      return { ok: false, left: Number(said.left) || 0, wait: Number(said.wait) || 0 };
+    }
+    return { ok: false, left: -1, wait: 0, text: err instanceof ApiError && err.status ? err.message : 'Bento cannot be reached.' };
   }
 }

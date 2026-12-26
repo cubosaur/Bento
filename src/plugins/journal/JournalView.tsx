@@ -69,6 +69,18 @@ export function JournalView({ start }: PageProps) {
   /** No connection, and this week was not read: a text can be written, and joins its day later. */
   const blind = isBlind(start);
   const body = day ? (blind ? blindText(day) : textOf(day)) : '';
+  /** What the field had last, and the caret in it: a text that comes from outside (another device, an
+   *  agent) keeps the caret at its place in the text. */
+  const had = useRef({ text: '', at: 0, to: 0 });
+  useLayoutEffect(() => {
+    const el = field.current;
+    const { text, at: from, to } = had.current;
+    if (el && document.activeElement === el && text !== body) {
+      const move = (n: number) => (body.startsWith(text.slice(0, n)) ? n : body.endsWith(text.slice(n)) ? body.length - (text.length - n) : Math.min(n, body.length));
+      had.current = { text: body, at: move(from), to: move(to) };
+      el.setSelectionRange(had.current.at, had.current.to);
+    } else had.current.text = body;
+  }, [body]);
   const written = (d: string) => (blind ? !!blindText(d).trim() : hasText(d));
   useLayoutEffect(() => {
     const el = field.current;
@@ -115,7 +127,11 @@ export function JournalView({ start }: PageProps) {
                 aria-label={`Journal, ${DAY_NAMES[at]} ${fromIso(day).getDate()} ${monthYear(day)}`}
                 spellCheck
                 rows={3}
-                onChange={(e) => (blind ? setBlind : setText)(day, e.target.value)}
+                onChange={(e) => {
+                  had.current = { text: e.target.value, at: e.target.selectionStart, to: e.target.selectionEnd };
+                  (blind ? setBlind : setText)(day, e.target.value);
+                }}
+                onSelect={(e) => Object.assign(had.current, { at: e.currentTarget.selectionStart, to: e.currentTarget.selectionEnd })}
                 // Escape leaves the field, as in every text of Bento; what was typed stays.
                 onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}
               />

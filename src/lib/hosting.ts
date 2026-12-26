@@ -35,6 +35,17 @@ export interface HostInfo {
   };
 }
 
+/** The door for agents on this PC (Settings, Agents; desktop/src-tauri/src/local/agents.rs). */
+export interface HostAgents {
+  here: boolean;
+  on: boolean;
+  /** Null: it is not open (`trouble` says why). */
+  address: string | null;
+  trouble: string | null;
+  /** The agents that have asked, each with a key of its own. */
+  keys: { id: string; name: string; seen: number }[];
+}
+
 export interface HostingBridge {
   info(): Promise<HostInfo>;
   /** Use the data on this PC from now on; Bento starts again. `carry`: only open it, for a move. */
@@ -52,6 +63,12 @@ export interface HostingBridge {
   answer(id: string, yes: boolean): Promise<boolean>;
   remove(id: string): Promise<void>;
   prove(): Promise<'yes' | 'no' | 'none'>;
+  /** Not in an app before 2.12. */
+  agents?(): Promise<HostAgents>;
+  agentsOn?(on: boolean): Promise<void>;
+  /** A new key: it is told once. */
+  agentKey?(): Promise<string>;
+  agentRemove?(id: string): Promise<void>;
 }
 
 export const hosting = desktop?.hosting;

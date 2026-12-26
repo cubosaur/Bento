@@ -214,7 +214,8 @@
       return contentType === undefined ? null : { body: { file: key }, size: 0, httpMetadata: { contentType } };
     },
     list: async ({ prefix = '' } = {}) => ({ objects: app.files().filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }),
-    delete: async () => {},
+    // (Only pictures: the copies of the data are not in there.)
+    delete: async (keys) => [keys].flat().forEach((key) => key.startsWith('img/') && app.dropFile(key)),
   };
   const env = (ask) => ({
     DB,
@@ -222,6 +223,12 @@
     BACKUPS: MEDIA,
     // A function: no setting of a server at Cloudflare can be one, so nobody opens a server by it.
     LOCAL: () => ({ device: !!ask?.device, proven: app.proven() }),
+    // What agents need: a picture made ready (pictures.rs), and the picture of a page (camera.rs).
+    PICTURES: async (bytes, side, quality) => {
+      const p = app.picture(buf(bytes), side, quality);
+      return { bytes: new Uint8Array(p.bytes), type: p.type, w: p.w, h: p.h };
+    },
+    CAMERA: app.camera() ? { file: async (path) => app.pageFile(path), shoot: async (html, w, h) => new Uint8Array(app.shoot(html, w, h)) } : undefined,
     // The copy of the night is the file of the data itself (store.rs).
     COPY: () => app.nightly(),
   });

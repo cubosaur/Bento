@@ -65,11 +65,11 @@ Who runs the server can read all that is on it, a journal behind a PIN too.
 
 ## Agents
 
-Claude Code and other agents can read your Bento and change things in it, if you let them. They get an address of their own, where nothing else is.
+[Agents](agents.md) get an address of their own, where nothing else is.
 
 1. In the Zero Trust dashboard, add a second self-hosted application for that address (for example `bento-agents.example.com`), with the same policy. Under Advanced settings turn on **Managed OAuth**, **Allow localhost clients** and **Allow loopback clients**. Note its AUD tag.
 2. In `private/wrangler.jsonc`, add the address to `routes`, and to `vars`: `AGENTS_HOST` (the address) and `ACCESS_AUD_AGENTS` (the tag). Then `npm run deploy`.
-3. In Bento: **Settings › Agents**. It shows the command for Claude Code, and you pick for each plugin whether agents may read it or also change things. They never see the journal, Health or a locked canvas.
+3. In Bento, **Settings › Agents** has the switches and the command for Claude Code.
 4. **Pictures from the PC** (if you like). An agent sends a file to a one-time address: it takes the pictures that were announced, once, for 15 minutes, and gives nothing out. Add one more address to `routes` (for example `bento-upload.example.com`) and to `vars` as `UPLOAD_HOST`. It has no application in Access. Two rules under Security keep everybody else away from it:
 
    | Rule | When | Then |
@@ -79,10 +79,8 @@ Claude Code and other agents can read your Bento and change things in it, if you
 
 To see a canvas and to take in pictures, the server uses Browser Run and Images of Cloudflare. Without a paid plan that is ten minutes of looking a day, and about 1600 new pictures a month.
 
-Every change of an agent is listed there, with Undo. It takes back only what you did not change since.
+## A new version
 
-What an agent reads goes to the company behind it.
-
-**A new version:** `git pull`, `npm install`, `npm run db:migrate`, `npm run deploy`. Do this before you update the apps.
+`git pull`, `npm install`, `npm run db:migrate`, `npm run deploy`. Do this before you update the apps.
 
 The server lets in only the email addresses in `vars`. Without them it lets in nobody.

@@ -8,11 +8,12 @@ Bento is one page (React, `src/`), one server (`worker/`) and two apps around th
 | --- | --- |
 | `src/` | The page. `App.tsx` is the frame, `lib/` what is shared, `components/` what is drawn in more than one place |
 | `src/plugins/<id>/` | One folder for each tab. `index.tsx` says what the plugin has (`src/lib/plugins.tsx`: `Plugin`) |
-| `worker/` | The server: `index.ts` has every route, `merge.ts` puts two devices together, `move.ts` moves the data. `agents.ts` is the door for agents (`/mcp`): `agentRead.ts`, `agentChange.ts` and `agentCanvas.ts` have their tools, `canvasView.ts` shows them a canvas, `upload.ts` takes in their pictures, `agentWrite.ts` saves what they change, with Undo |
+| `worker/` | The server: `index.ts` has every route, `merge.ts` puts two devices together, `move.ts` moves the data. `agents.ts` is the door for agents (`/mcp`): `agentRead.ts`, `agentChange.ts` and `agentCanvas.ts` have their tools, `agentPrivate.ts` has the journal and Health, `canvasView.ts` shows them a canvas, `upload.ts` takes in their pictures, `agentWrite.ts` saves what they change, with Undo |
 | `shared/` | Used by the page and the server: dates, events, tasks and their sub-tasks, repeats, calendar files, notes as Markdown, routines, measures of Fitness |
 | `migrations/` | The tables, one file for each change. A file that is out never changes |
-| `desktop/` | The Windows app (Tauri). `src/local/` runs `worker/` on the PC, on a SQLite file |
+| `desktop/` | The Windows app (Tauri). `src/local/` runs `worker/` on the PC, on a SQLite file. There `agents.rs` is the door for agents, `pictures.rs` makes their pictures ready and `camera.rs` takes the picture of a canvas |
 | `android/` | The Android app (Tauri and Kotlin) |
+| `plugin/` | The plugin for Claude Code: the connection, and a skill that says how to work with a Bento. `.claude-plugin/` offers it |
 | `scripts/` | Everything `npm run` calls |
 
 **The same server code runs in two places:** on Cloudflare, and inside the Windows app in a small JavaScript engine (QuickJS). There only what `desktop/src-tauri/src/local/prelude.js` gives is there: no Node, no other Cloudflare service than `DB` and `MEDIA`.
@@ -35,7 +36,7 @@ Look at a change of the page at 1280 × 800 and at 375 × 780, dark and light.
 - The journal, Health and locked canvases are never on the device, in a log, in a hint or in `/api/boot`. A route that gives them asks for the key of the lock first.
 - Every change a person makes is a step of Undo (`src/lib/undo.ts`).
 - What Bento works out from the data (on which days an event is, what a streak is) is in `shared/`: the page and the door for agents must say the same.
-- An agent asks the routes of the page, without the key of any lock (`worker/agents.ts`). What it may never see is not a tool there.
+- An agent asks the routes of the page, without the key of any lock (`worker/agents.ts`). What it may never see is not a tool there. The journal, Health and locked canvases it sees only while the person has opened them ("agentDoors" in `worker/index.ts`).
 
 **Plugins**
 - A plugin imports nothing of another plugin, and shared code imports no plugin. What one needs of another is a slot or a service, and must work when the other is off.

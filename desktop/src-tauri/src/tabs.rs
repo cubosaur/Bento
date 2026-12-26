@@ -14,7 +14,7 @@ use crate::{window, Shell, GHOST};
 
 /// The windows of Bento (without the card of a drag).
 pub fn all(app: &AppHandle) -> Vec<WebviewWindow> {
-    app.webview_windows().into_values().filter(|w| w.label() != GHOST).collect()
+    app.webview_windows().into_values().filter(|w| crate::is_own(w.label())).collect()
 }
 
 /// Does another window stay when this one closes?
@@ -32,7 +32,7 @@ pub fn any(app: &AppHandle) -> Option<WebviewWindow> {
 
 /// A name the page made up for a window ("w3k9x2").
 fn is_label(label: &str) -> bool {
-    label != GHOST && !label.is_empty() && label.len() <= 24 && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    crate::is_own(label) && !label.is_empty() && label.len() <= 24 && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
 /// A point of a window of Bento: which one, and where in it (in pixels of its page).
@@ -211,7 +211,7 @@ pub fn under(app: &AppHandle, at: (i32, i32), skip: Option<&str>) -> Option<Over
     let hwnd = |w: &WebviewWindow| w.hwnd().map(|h| h.0 as isize).unwrap_or(0);
     let mut look = Look { at, skip: Vec::new(), found: 0 };
     for w in app.webview_windows().values() {
-        if w.label() == GHOST || Some(w.label()) == skip {
+        if !crate::is_own(w.label()) || Some(w.label()) == skip {
             look.skip.push(hwnd(w));
         }
     }

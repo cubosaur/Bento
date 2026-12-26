@@ -22,6 +22,9 @@ export interface Found {
   repeat?: string;
 }
 
+/** What is private: the journal, Health and the locked canvases. */
+export interface Doors { journal: number; cycle: number; canvas: number }
+
 export interface Bento {
   /** Asks a route, as the page does. */
   ask(path: string, method?: string, body?: unknown): Promise<Response>;
@@ -33,12 +36,20 @@ export interface Bento {
   may(plugin: string): boolean;
   /** The plugins agents may also change something of. */
   changes: string[];
+  /** Agents may change things at all. */
+  mayChange: boolean;
+  /** The plugin is on (whatever agents may do with it). */
+  on(plugin: string): boolean;
+  /** What the person opened for a while (worker/index.ts, "agentDoors"): until when (ms); 0: closed. */
+  open: Doors;
   writer: Writer;
   /** To see a canvas (canvasView.ts); none: this server cannot. */
   camera?: Camera;
   /** Opens a one-time address for pictures (upload.ts) and gives what comes before the number of each
    *  one; none: this server has no such address. */
   upload?: (goal: Goal) => Promise<string>;
+  /** The kinds of files it takes, in words. */
+  pictures: string;
   /** The person has the light look. */
   light: boolean;
 }

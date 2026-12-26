@@ -63,7 +63,12 @@ flushSync(() => createRoot(root).render(<Page />));
 
 // Ready once the fonts and the pictures are there, and the notes have the size of their text (it is
 // measured again when a font comes).
-const settled = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 60)));
+// (A window that nobody sees may draw no frames: then after a moment.)
+const settled = () => new Promise<void>((done) => {
+  const go = () => setTimeout(done, 60);
+  requestAnimationFrame(go);
+  setTimeout(go, 250);
+});
 void (async () => {
   await settled();
   await document.fonts.ready;

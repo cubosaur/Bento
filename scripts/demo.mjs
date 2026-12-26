@@ -33,7 +33,7 @@ const WRANGLER = 'node_modules/wrangler/bin/wrangler.js';
 
 if (!has('--keep') || !existsSync(STATE)) await fill();
 if (!has('--fill')) {
-  // (An address where nothing answers stands in for Garmin. Agents ask at /mcp: worker/agents.ts; not in the pictures, since most have no door for them.)
+  // (An address where nothing answers stands in for Garmin. Agents ask at /mcp: worker/agents.ts; in the pictures it is a Bento on a PC: pictures.mjs.)
   const eye = !has('--day') && BROWSER ? await camera() : null;
   const dev = spawn(process.execPath, [WRANGLER, 'dev', '--persist-to', STATE, '--port', port, '--var', 'DEV_ACCESS_BYPASS:local-only', '--var', 'GARMIN_HOST:http://127.0.0.1:9', ...(has('--day') ? [] : ['--var', 'AGENTS_HOST:here', '--var', 'UPLOAD_HOST:here', ...(eye ? ['--var', `CAMERA_HOST:http://127.0.0.1:${eye.port}`] : [])])], { stdio: 'inherit' });
   dev.on('exit', async (code) => {

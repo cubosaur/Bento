@@ -841,7 +841,7 @@ export function changeTools(bento: Bento): Tool[] {
     };
     add('delete_things', 'Delete', 'Deletes things. Say to the person what will go before you do it. undo_changes brings them back.', 'things', fields, (a) => deleteThings(bento, gone, fields, a), { deletes: true }, {}, ['kind', 'name']);
   }
-  if (out.length) {
+  if (bento.mayChange) {
     out.push({
       name: 'undo_changes',
       title: 'Undo',
@@ -849,9 +849,9 @@ export function changeTools(bento: Bento): Tool[] {
       input: { type: 'object', properties: { change: TEXT('Its id.') }, additionalProperties: false },
       reads: false,
       run: async (a) => {
-        const got = await bento.writer.undo(words(a, 'change', 40)?.trim(), bento.changes);
+        const got = await bento.writer.undo(words(a, 'change', 40)?.trim(), [...bento.changes, ...(bento.open.journal ? ['journal'] : [])]);
         if (!got) throw new ToolError(has(a, 'change') ? 'There is no such change that agents may take back: read_changes has them.' : 'There is nothing to undo.');
-        if (!got.change.undone) throw new ToolError('Nothing was undone: that canvas is locked with a PIN now. Tell the person.');
+        if (!got.change.undone) throw new ToolError(`Nothing was undone: it is about ${got.left.join(', ')}. The person can take it back in Bento, or open that to agents (Settings, Agents, "Private").`);
         return [{ type: 'text', text: [`Undone: change ${got.change.id}`, got.change.what, ...(got.left.length ? ['', `Changed since, and left as they are: ${got.left.join(', ')}.`] : [])].join('\n') }];
       },
     });

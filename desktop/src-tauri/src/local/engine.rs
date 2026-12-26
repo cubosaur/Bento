@@ -13,7 +13,7 @@ use base64::Engine as _;
 use rquickjs::{Array, ArrayBuffer, Context, Ctx, Exception, Function, IntoJs, Object, Runtime, Value};
 
 use super::store::Store;
-use super::{crypto, Answer, Ask};
+use super::{camera, crypto, pictures, Answer, Ask};
 
 /// The code of the server and its version of the web (scripts/desktop-web.mjs makes server.js).
 const SERVER: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../build/server.js"));
@@ -146,6 +146,7 @@ fn bytes(v: &Value) -> Vec<u8> {
 struct Buf(Vec<u8>);
 struct Rows(String, usize);
 struct Fetched(u16, String, Vec<u8>);
+struct Picture(pictures::Made);
 
 impl<'js> IntoJs<'js> for Buf {
     fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
@@ -158,6 +159,16 @@ impl<'js> IntoJs<'js> for Rows {
         list.set(0, self.0)?;
         list.set(1, self.1 as i32)?;
         Ok(list.into_value())
+    }
+}
+impl<'js> IntoJs<'js> for Picture {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let o = Object::new(ctx.clone())?;
+        o.set("type", self.0.kind)?;
+        o.set("w", self.0.width)?;
+        o.set("h", self.0.height)?;
+        o.set("bytes", Buf(self.0.bytes))?;
+        Ok(o.into_value())
     }
 }
 impl<'js> IntoJs<'js> for Fetched {
@@ -222,6 +233,11 @@ fn give(ctx: &Ctx, store: Arc<Store>, answer: Rc<RefCell<Option<Answer>>>) -> rq
             Err(e) => no(&ctx, e),
         }
     });
+    // What agents need (worker/upload.ts, worker/canvasView.ts).
+    say!("picture", |ctx: Ctx<'_>, v: Value<'_>, side: u32, quality: u8| -> Out<Picture> { pictures::make(&bytes(&v), side, quality).map(Picture).or_else(|e| no(&ctx, e)) });
+    say!("camera", || camera::APP.get().is_some());
+    say!("pageFile", |path: String| camera::file(&path));
+    say!("shoot", |ctx: Ctx<'_>, html: String, width: u32, height: u32| -> Out<Buf> { camera::shoot(html, width, height).map(Buf).or_else(|e| no(&ctx, e)) });
     say!("proven", || PROVEN.load(Ordering::SeqCst) as f64);
     say!("fetch", |ctx: Ctx<'_>, url: String, method: String, headers: String, body: Value<'_>, ms: f64| -> Out<Fetched> { fetch(&url, &method, &headers, bytes(&body), ms as u64).or_else(|e| no(&ctx, e)) 
     });
@@ -234,6 +250,8 @@ fn give(ctx: &Ctx, store: Arc<Store>, answer: Rc<RefCell<Option<Answer>>>) -> rq
     say!("putFile", move |ctx: Ctx<'_>, key: String, v: Value<'_>, kind: String| -> Out<()> { s.put_file(&key, &bytes(&v), &kind).or_else(|e| no(&ctx, e)) });
     let s = store.clone();
     say!("findFile", move |key: String| s.find_file(&key).map(|(_, kind)| kind));
+    let s = store.clone();
+    say!("dropFile", move |key: String| if let Some((file, _)) = s.find_file(&key) { let _ = std::fs::remove_file(file); });
     // (A picture goes to a page without the code: "answer". Only an agent gets one through it.)
     let s = store.clone();
     say!("readFile", move |ctx: Ctx<'_>, key: String| -> Out<Buf> { s.find_file(&key).and_then(|(f, _)| std::fs::read(f).ok()).map(Buf).ok_or("no such file").or_else(|e| no(&ctx, e)) });
@@ -402,6 +420,36 @@ mod tests {
         assert_eq!(things().as_array().unwrap().len(), 3);
         assert_eq!(call("undo_changes", json!({}))["isError"], false);
         assert_eq!(things(), json!([thing]));
+
+        // A picture of this PC, to its one-time address.
+        let said = call("add_pictures", json!({ "canvas": "reef ☘" }));
+        let text = said["content"][0]["text"].as_str().unwrap();
+        let at = text.split_whitespace().find(|w| w.contains("/upload/")).unwrap_or_else(|| panic!("{text}")).split_once("//").unwrap().1.split_once('/').unwrap().1;
+        let mut file = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(1500, 500, image::Rgb([200, 80, 40])).write_to(&mut file, image::ImageFormat::Png).unwrap();
+        let file = file.into_inner();
+        assert_eq!(b.ask("PUT", &format!("/{}2", &at[..at.len() - 1]), &[], file.clone()).status, 404);
+        assert_eq!(b.ask("PUT", &format!("/{at}"), &[], b"no picture".to_vec()).status, 415);
+        let sent = b.ask("PUT", &format!("/{at}"), &[], file.clone());
+        assert_eq!((sent.status, String::from_utf8_lossy(&sent.body).trim()), (200, "The picture is in its place."));
+        assert_eq!(b.ask("PUT", &format!("/{at}"), &[], file).status, 409);
+        let new = things().as_array().unwrap().iter().find(|t| t["id"] != "a").unwrap().clone();
+        assert_eq!((new["nw"].as_i64(), new["nh"].as_i64()), (Some(1500), Some(500)));
+        let small = b.ask("GET", &format!("/api/media/{}-s", new["asset"].as_str().unwrap()), &[], vec![]);
+        assert_eq!(image::load_from_memory(&small.body).unwrap().width(), 240);
+        assert_eq!(call("undo_changes", json!({}))["isError"], false);
+        assert_eq!(things(), json!([thing]));
+
+        // What is private is closed until the person opens it.
+        assert_eq!(b.json("PUT", "/api/journal/day/2026-06-03", &[], json!({ "body": "Rain ☘" })).0, 200);
+        assert_eq!(call("read_private", json!({ "what": "journal", "from": "2026-06-01", "to": "2026-06-07" }))["isError"], true);
+        assert_eq!(b.json("POST", "/api/agents/doors", &[], json!({ "what": "journal", "open": true })).0, 200);
+        let said = call("read_private", json!({ "what": "journal", "from": "2026-06-01", "to": "2026-06-07" }));
+        assert!(said["content"][0]["text"].as_str().unwrap().contains("Rain ☘"), "{said}");
+        assert_eq!(call("add_to_journal", json!({ "text": "Sun", "day": "2026-06-03" }))["isError"], false);
+        assert_eq!(b.json("GET", "/api/journal?from=2026-06-03&to=2026-06-03", &[], J::Null).1["days"][0]["body"], "Rain ☘\n\nSun");
+        assert_eq!(call("undo_changes", json!({}))["isError"], false);
+        assert_eq!(b.json("GET", "/api/journal?from=2026-06-03&to=2026-06-03", &[], J::Null).1["days"][0]["body"], "Rain ☘");
 
         let start = std::time::Instant::now();
         let said = call("read_pictures", json!({ "from": "reef" }));

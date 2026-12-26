@@ -62,6 +62,10 @@ fn main() {
         "host_answer",
         "host_remove",
         "host_prove",
+        "host_agents",
+        "host_agents_on",
+        "host_agent_key",
+        "host_agent_remove",
     ])))
     .expect("failed to run tauri-build");
 }

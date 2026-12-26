@@ -39,6 +39,7 @@ const PAGES = [
   ['canvases', 'Canvas'],
   ['canvas', 'Canvas', async (p) => (await p.click(`document.querySelector('.cv-card')`), await wait(1500))],
   ['hosting', 'Settings', async (p) => (await p.click(`[...document.querySelectorAll('.set-nav button')].find((b) => /^Hosting/.test(b.textContent))`), await wait(600)), ['pc']],
+  ['agents', 'Settings', async (p) => (await p.click(`[...document.querySelectorAll('.set-nav button')].find((b) => /^Agents/.test(b.textContent))`), await wait(1200)), ['pc']],
   ['plugins', 'Settings', async (p) => (await p.click(`[...document.querySelectorAll('.setv button')].find((b) => /^Plugins/.test(b.textContent) || b.getAttribute('aria-label') === 'Plugins')`), await wait(600))],
 ];
 
@@ -131,10 +132,15 @@ const SIZES = { pc: { width: 1280, height: 800, scale: 1.5, round: 12 }, phone: 
 
 /** What runs before the page: the day it is there, and on the PC the frame of the Windows app. */
 const before = (size) => `(() => {
+  // (The page of before still wrote down its tab when it was left.)
+  try { localStorage.clear(); } catch {}
   const Real = Date, off = Real.parse('${DAY}T10:40:00Z') - Real.now();
   window.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(Real.now() + off); } static now() { return Real.now() + off; } };
+  // (Its data is on a PC: that is what it says of the door for agents.)
+  const ask = window.fetch;
+  window.fetch = async (...a) => { const r = await ask(...a); return String(a[0]?.url ?? a[0]).includes('/api/boot') && r.ok ? Response.json({ ...(await r.json()), agents: 'pc' }) : r; };
   ${size !== 'phone' ? `const none = async () => null;
-  window.hqDesktop = new Proxy({ version: '9.0.0', label: 'main', isMaximized: async () => false, notifyState: async () => 'on', isShown: async () => true, hosting: { info: async () => { const now = Date.now(), said = ${JSON.stringify(HOSTING)}; said.copy = now - 7.6 * 36e5; for (const d of said.share.devices) d.seen = now - d.seen * 36e5 / 2; return said; } } }, { get: (t, k) => (k in t ? t[k] : k === 'prefs' ? undefined : none) });` : ''}
+  window.hqDesktop = new Proxy({ version: '9.0.0', label: 'main', isMaximized: async () => false, notifyState: async () => 'on', isShown: async () => true, hosting: { info: async () => { const now = Date.now(), said = ${JSON.stringify(HOSTING)}; said.copy = now - 7.6 * 36e5; for (const d of said.share.devices) d.seen = now - d.seen * 36e5 / 2; return said; }, agentKey: async () => '', agents: async () => ({ here: true, on: true, address: 'http://127.0.0.1:47831/mcp', trouble: null, keys: [{ id: 'a', name: 'Claude Code', seen: Date.now() - 9e5 }] }) } }, { get: (t, k) => (k in t ? t[k] : k === 'prefs' ? undefined : none) });` : ''}
 })()`;
 
 /** The arrow that shows where a film clicks. */

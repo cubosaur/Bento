@@ -15,6 +15,7 @@ Your week in one place: tasks, calendar, notes and more, for Windows and Android
 - **Use only what you need.** Each tab is a plugin. Turn it off, and it is gone everywhere.
 - **Work anywhere.** Change things without a connection. They sync when you are back, also when two devices changed the same week.
 - **Tabs and windows, as in a browser.** Drag a tab out for a window of its own.
+- **Let Claude help, if you like.** Claude Code can plan a week with you, sort a canvas or turn notes into tasks ([how](docs/agents.md)). Off at first.
 - **Keep it private.** Your data is one folder on your PC. The journal, Health and single canvases can have a PIN.
 
 <picture>
@@ -56,6 +57,6 @@ The Android app needs a PC with Bento, or [a server of your own](docs/own-server
 
 ## Take part
 
-[Report a problem or an idea](https://github.com/cubosaur/bento/issues/new/choose). Before you write code, open an issue: [how it works](CONTRIBUTING.md). For AI agents and everyone who reads the code: [AGENTS.md](AGENTS.md).
+[Report a problem or an idea](https://github.com/cubosaur/bento/issues/new/choose). Before you write code, open an issue: [how it works](CONTRIBUTING.md). For agents that write code, and everyone who reads it: [AGENTS.md](AGENTS.md).
 
 Bento is made by Angelo Tsiflas with Claude, and is free under the [MIT licence](LICENSE).

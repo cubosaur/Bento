@@ -2,13 +2,15 @@
 //! (server.rs), the folder and its copies, and the person's other devices.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
+use crate::local::agents;
 use crate::local::devices::{Device, Door};
 use crate::local::tailscale::{self, State};
 use crate::local::{engine, now_ms, store, usual_folder, Ask, Local, HOME};
@@ -22,6 +24,15 @@ pub struct Share {
     state: Mutex<Option<State>>,
     /// Turning on and off, one after the other.
     turn: Mutex<()>,
+}
+
+/// The door for agents (Settings, Agents; local/agents.rs), and why it is not open.
+#[derive(Default)]
+pub struct Agents {
+    door: Mutex<Option<agents::Door>>,
+    trouble: Mutex<Option<String>>,
+    /// It is tried again in a moment.
+    again: AtomicBool,
 }
 
 fn folder(app: &AppHandle) -> PathBuf {
@@ -105,8 +116,61 @@ fn turn_off(app: &AppHandle) {
     }
 }
 
+/// Opens the door for agents, or closes it, as the settings of this PC say.
+fn agents_as_set(app: &AppHandle) {
+    let state = app.state::<Agents>();
+    let mut door = state.door.lock().unwrap();
+    let (on, port) = {
+        let shell = app.state::<Shell>();
+        let config = shell.config.lock().unwrap();
+        (config.on_this_pc && config.agents, config.agent_port)
+    };
+    if !on {
+        if let Some(d) = door.take() {
+            d.close();
+        }
+        *state.trouble.lock().unwrap() = None;
+        return;
+    }
+    if door.is_some() {
+        return;
+    }
+    match agents::Door::open(app, port) {
+        Ok(d) => {
+            if port != Some(d.port) {
+                let shell = app.state::<Shell>();
+                let mut config = shell.config.lock().unwrap();
+                config.agent_port = Some(d.port);
+                config::save(app, &config);
+            }
+            *door = Some(d);
+            *state.trouble.lock().unwrap() = None;
+        }
+        Err(e) => {
+            *state.trouble.lock().unwrap() = Some(e);
+            // (It may be free again soon.)
+            if !state.again.swap(true, Ordering::SeqCst) {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(20));
+                    app.state::<Agents>().again.store(false, Ordering::SeqCst);
+                    agents_as_set(&app);
+                });
+            }
+        }
+    }
+}
+
+pub fn agents_at_start(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || agents_as_set(&app));
+}
+
 /// Bento ends: the address leads to nothing, so it does not lead there. (It is on again at the next start.)
 pub fn leave(app: &AppHandle) {
+    if let Some(d) = app.state::<Agents>().door.lock().unwrap().take() {
+        d.close();
+    }
     turn_off(app);
 }
 
@@ -354,6 +418,53 @@ pub fn host_remove(app: AppHandle, id: String) {
     let shell = app.state::<Shell>();
     let mut config = shell.config.lock().unwrap();
     config.devices.retain(|d: &Device| d.id != id);
+    config::save(&app, &config);
+}
+
+// ---------- agents ----------
+
+/// For Settings, Agents: is their door open, where, and who has a key.
+#[tauri::command]
+pub async fn host_agents(app: AppHandle) -> Value {
+    let state = app.state::<Agents>();
+    let port = state.door.lock().unwrap().as_ref().map(|d| d.port);
+    let trouble = state.trouble.lock().unwrap().clone();
+    let shell = app.state::<Shell>();
+    let config = shell.config.lock().unwrap();
+    json!({
+        "here": config.on_this_pc,
+        "on": config.agents,
+        "address": port.map(|p| format!("http://127.0.0.1:{p}/mcp")),
+        "trouble": trouble,
+        "keys": config.agent_keys.iter().map(|a| json!({ "id": a.id, "name": a.name, "seen": a.seen })).collect::<Vec<_>>(),
+    })
+}
+
+/// "Let agents read Bento" is on or off: their door opens or closes.
+#[tauri::command]
+pub async fn host_agents_on(app: AppHandle, on: bool) {
+    {
+        let shell = app.state::<Shell>();
+        let mut config = shell.config.lock().unwrap();
+        if config.agents != on {
+            config.agents = on;
+            config::save(&app, &config);
+        }
+    }
+    agents_as_set(&app);
+}
+
+/// A key for one more agent. It is told this once.
+#[tauri::command]
+pub fn host_agent_key(app: AppHandle) -> String {
+    agents::new_key(&app)
+}
+
+#[tauri::command]
+pub fn host_agent_remove(app: AppHandle, id: String) {
+    let shell = app.state::<Shell>();
+    let mut config = shell.config.lock().unwrap();
+    config.agent_keys.retain(|a| a.id != id);
     config::save(&app, &config);
 }
 

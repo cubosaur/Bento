@@ -68,6 +68,11 @@
       answer: (id, yes) => invoke('host_answer', { id, yes: !!yes }),
       remove: (id) => invoke('host_remove', { id }),
       prove: () => invoke('host_prove'),
+      // Since 2.12: the door for agents on this PC (Settings, Agents: local/agents.rs).
+      agents: () => invoke('host_agents'),
+      agentsOn: (on) => invoke('host_agents_on', { on: !!on }),
+      agentKey: () => invoke('host_agent_key'),
+      agentRemove: (id) => invoke('host_agent_remove', { id }),
     }),
     // Since 2.0: the page has opened, and whether it opens without a connection too (window.rs).
     pageHere: (kept) => invoke('page_here', { kept: !!kept }),

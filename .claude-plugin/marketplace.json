@@ -1,0 +1,12 @@
+{
+  "name": "bento",
+  "description": "Bento, a week planner of your own, for Claude Code.",
+  "owner": { "name": "Angelo Tsiflas" },
+  "plugins": [
+    {
+      "name": "bento",
+      "source": "./plugin",
+      "description": "Reads and changes your Bento: tasks, calendar, notes, routines and canvases."
+    }
+  ]
+}

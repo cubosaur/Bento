@@ -26,10 +26,10 @@ type SideArg = keyof typeof SIDES;
 const TEXT_MOST = 5000;
 
 /** The canvas that is meant, letter by letter: something is changed on it. */
-export function boardOf(boards: Board[], said: string): Board {
+export function boardOf(bento: Bento, boards: Board[], said: string): Board {
   const b = pick(boards, said, (x) => x.name, (x) => x.id, (x) => quote(x.name));
   if (!b) throw new ToolError(`There is no canvas ${quote(said)}. ${boards.length ? `There are: ${boards.slice(0, 40).map((x) => quote(x.name)).join(', ')}.` : 'There are no canvases yet.'}`);
-  if (b.locked) throw new ToolError(`The canvas ${quote(b.name)} is locked with a PIN: agents cannot open it. Tell the person.`);
+  if (b.locked && !bento.open.canvas) throw new ToolError(`The canvas ${quote(b.name)} is locked with a PIN. The person can open the locked canvases to agents for an hour: Bento, Settings, Agents, "Private". Tell them; never ask for the PIN.`);
   return b;
 }
 /** What is on a canvas, and the number of its last save. */
@@ -438,7 +438,7 @@ async function changeCanvas(bento: Bento, args: Args): Promise<Content[]> {
     parts.push({ kind: 'board', id: board.id, name: `the canvas ${quote(board.name)}`, before: null, after: { ...meta(board), groupId: groupOf(board) } });
     what.push(`New canvas ${quote(board.name)}`);
   } else {
-    board = boardOf(boards, said);
+    board = boardOf(bento, boards, said);
     const before = { name: board.name, tagId: board.tagId, groupId: board.groupId };
     const after = { ...meta(board), groupId: groupOf(board) };
     if (JSON.stringify(before) !== JSON.stringify(after)) {
@@ -474,7 +474,9 @@ async function changeCanvas(bento: Bento, args: Args): Promise<Content[]> {
       parts.push({ kind: 'tray', id: t.id, name: 'a picture of the tray', before: { kind: t.kind, body: { asset: t.asset, w: t.w, h: t.h }, device: t.device }, after: null });
       return { el: make({ asset: t.asset!, nw: t.w!, nh: t.h! }, t.w!, t.h!), from: ' from the tray' };
     }
-    const b = boardOf(boards, of);
+    const b = boardOf(bento, boards, of);
+    // (There it would still be seen when the hour is over.)
+    if (b.locked && !board.locked) throw new ToolError(`The canvas ${quote(b.name)} is locked with a PIN and ${quote(board.name)} is not: its pictures stay behind that lock.`);
     if (!others.has(b.id)) others.set(b.id, b.id === board.id ? [...s.now.values()] : await thingsOn(bento, b.id));
     const p = others.get(b.id)!.find((x): x is ImageElement => x.type === 'image' && x.id === id);
     if (!p) throw new ToolError(`There is no picture ${line(id, 60)} on the canvas ${quote(b.name)}.`);
@@ -693,7 +695,7 @@ export class CanvasDeletes {
 
   private async board(said: string): Promise<Board> {
     this.boards ??= (await get<Canvases>(this.bento, '/api/canvas')).boards;
-    return boardOf(this.boards, said);
+    return boardOf(this.bento, this.boards, said);
   }
   async whole(said: string): Promise<[Part, string]> {
     const b = await this.board(said);
@@ -730,7 +732,7 @@ async function addPictures(bento: Bento, args: Args): Promise<Content[]> {
   if (said.trim().toLowerCase() === 'tray') {
     if (Object.keys(PLACES).some((k) => has(args, k))) throw new ToolError('The tray has no places.');
   } else {
-    const board = boardOf((await get<Canvases>(bento, '/api/canvas')).boards, said);
+    const board = boardOf(bento, (await get<Canvases>(bento, '/api/canvas')).boards, said);
     goal.board = board.id;
     const where = whereOf(args, new Sheet(await thingsOn(bento, board.id)));
     if (where?.frame) goal.frame = where.frame.id;
@@ -746,7 +748,7 @@ async function addPictures(bento: Bento, args: Args): Promise<Content[]> {
         '',
         ...Array.from({ length: count }, (_, i) => `curl -sS --fail-with-body -T "<file${count === 1 ? '' : ` ${i + 1}`}>" ${at}/${i + 1}`),
         '',
-        `(In Windows PowerShell: curl.exe.) PNG, JPEG, WebP or HEIC, at most 20 MB each. ${count === 1 ? 'The answer says' : 'They go to their place together, when the last one is there; the answer to it says'} so. Whoever has an address can send a picture there: use it, do not show it.`,
+        `(In Windows PowerShell: curl.exe.) ${bento.pictures}, at most 20 MB each. ${count === 1 ? 'The answer says' : 'They go to their place together, when the last one is there; the answer to it says'} so. Whoever has an address can send a picture there: use it, do not show it.`,
       ].join('\n'),
     },
   ];
@@ -760,7 +762,7 @@ async function place(bento: Bento, goal: Goal, sent: Sent[]): Promise<void> {
     const parts = sent.map((p): Part => ({ kind: 'tray', id: newId(), name: 'a picture of the tray', before: null, after: { kind: 'image', body: { asset: p.asset, w: p.w, h: p.h }, device: 'agent' } }));
     return void (await done(bento, parts, [`${many(sent.length, 'new picture')} in the tray of Canvas`]));
   }
-  const board = boardOf((await get<Canvases>(bento, '/api/canvas')).boards, goal.board);
+  const board = boardOf(bento, (await get<Canvases>(bento, '/api/canvas')).boards, goal.board);
   const on = await readCanvas(bento, board.id);
   const s = new Sheet(on.items);
   const frame = goal.frame ? s.now.get(goal.frame) : undefined;

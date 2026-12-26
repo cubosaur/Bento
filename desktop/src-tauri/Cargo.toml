@@ -45,6 +45,8 @@ base64 = "0.22"
 # The person's other devices: the door on this PC, and the code to scan.
 tiny_http = "0.12"
 qrcodegen = "1"
+# A picture that an agent sends (src/local/pictures.rs).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # The window of Windows to pick a folder.
 rfd = "0.15"
 
@@ -53,6 +55,8 @@ rfd = "0.15"
 # the taskbar (taskbar.rs).
 windows = { version = "0.62", features = ["Security_Credentials_UI", "UI_Shell", "Win32_Foundation", "Win32_System_WinRT"] }
 windows-future = "0.3"
+# The picture of a canvas for an agent (src/local/camera.rs): the same version as Tauri has.
+webview2-com = "0.39"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
@@ -61,3 +65,17 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# (Pixels: many times as slow without it. A picture of an agent waits for them.)
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.image-webp]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3

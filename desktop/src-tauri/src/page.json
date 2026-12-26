@@ -39,6 +39,10 @@
     "allow-host-tailscale",
     "allow-host-answer",
     "allow-host-remove",
-    "allow-host-prove"
+    "allow-host-prove",
+    "allow-host-agents",
+    "allow-host-agents-on",
+    "allow-host-agent-key",
+    "allow-host-agent-remove"
   ]
 }
