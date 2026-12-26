@@ -14,6 +14,8 @@ const to = path.join(root, 'desktop', 'build');
 fs.rmSync(to, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'desktop', 'offline'), path.join(to, 'web'), { recursive: true });
 fs.cpSync(path.join(root, 'dist'), path.join(to, 'web', 'app'), { recursive: true });
+// (What draws a canvas for an agent needs a browser of Cloudflare: not here.)
+fs.rmSync(path.join(to, 'web', 'app', 'draw'), { recursive: true, force: true });
 await build({
   configFile: false,
   root,

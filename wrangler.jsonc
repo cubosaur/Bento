@@ -28,6 +28,10 @@
     // Nightly JSON snapshots of the database (worker/index.ts, scheduled), the 30 newest kept.
     { "binding": "BACKUPS", "bucket_name": "bento-backups" }
   ],
+  // What an agent needs for a canvas: a browser that takes its picture (worker/canvasView.ts), and
+  // what makes a picture that it sends ready (worker/upload.ts). Both have a free part each month.
+  "browser": { "binding": "BROWSER" },
+  "images": { "binding": "IMAGES" },
   // Nightly backup at 03:00 UTC; Fitness reads Garmin every hour (FITNESS_CRON in worker/index.ts).
   "triggers": { "crons": ["0 3 * * *", "17 * * * *"] },
   // Only reachable on the custom domains, which Cloudflare Access protects.
@@ -40,8 +44,12 @@
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",
     "ACCESS_ALLOWED_EMAILS": ""
+    // More than one person (docs/own-server.md): each has DB_<name>, MEDIA_<name> and BACKUPS_<name>.
+    // "PEOPLE": { "sam@example.com": "sam" },
     // Agents (docs/own-server.md): the address where they ask, and the AUD tag of its own application.
     // "AGENTS_HOST": "bento-agents.example.com",
-    // "ACCESS_AUD_AGENTS": ""
+    // "ACCESS_AUD_AGENTS": "",
+    // Where they send pictures: a hostname without an application, behind two rules (the same page).
+    // "UPLOAD_HOST": "bento-upload.example.com"
   }
 }

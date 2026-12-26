@@ -1,7 +1,7 @@
 // Write the text of a text, a note, a shape, or the name of a frame, in its place.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CanvasElement } from './model';
+import type { CanvasElement } from '../../../shared/canvas/model';
 import type { Editor } from './editor';
 import { rotationStyle } from './elements';
 import { fontStyle, fontsVersion } from './fonts';
@@ -9,7 +9,7 @@ import { useSignal } from '../../lib/signal';
 import { undoKey } from '../../lib/undo';
 import type { Session } from './doc';
 import { useStoreVersion } from './hooks';
-import { ink, sticky } from './palette';
+import { ink, sticky } from '../../../shared/canvas/palette';
 import { STICKY_LINE, STICKY_PAD, stickyFontSize } from './stickyText';
 
 export function TextEditor({ editor, session }: { editor: Editor; session: Session }) {

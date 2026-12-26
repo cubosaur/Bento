@@ -11,10 +11,10 @@ import { selectionBounds } from './actions';
 import type { Session } from './doc';
 import type { Editor, Tool } from './editor';
 import { DEFAULT_FONT, FONT_KEYS, FONTS, fontDef, fontStyle } from './fonts';
-import type { Rect } from './geometry';
+import type { Rect } from '../../../shared/canvas/geometry';
 import { useStoreVersion } from './hooks';
-import type { CanvasElement, StickyElement, TextElement } from './model';
-import { colorName, frameColors, INK, INK_KEYS, nearestWidth, PEN_WIDTHS, STICKY, STICKY_KEYS, WIDTHS } from './palette';
+import type { CanvasElement, StickyElement, TextElement } from '../../../shared/canvas/model';
+import { colorName, frameColors, INK, INK_KEYS, nearestWidth, PEN_WIDTHS, STICKY, STICKY_KEYS, WIDTHS } from '../../../shared/canvas/palette';
 import { prefs, setPrefs, type Background } from './prefs';
 
 /** On a bar a press is not one on the canvas. */

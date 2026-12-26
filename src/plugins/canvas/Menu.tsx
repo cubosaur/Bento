@@ -5,8 +5,8 @@ import { useSignal } from '../../lib/signal';
 import { redoChoice, undoChoice } from '../../lib/undo';
 import type { Session } from './doc';
 import { framesInOrder, openLink, type Editor } from './editor';
-import { bounds } from './geometry';
-import type { CanvasElement } from './model';
+import { bounds } from '../../../shared/canvas/geometry';
+import type { CanvasElement } from '../../../shared/canvas/model';
 import { backgroundChoice } from './Toolbars';
 
 const NAMES: Record<CanvasElement['type'], [one: string, many: string]> = {

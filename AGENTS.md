@@ -8,7 +8,7 @@ Bento is one page (React, `src/`), one server (`worker/`) and two apps around th
 | --- | --- |
 | `src/` | The page. `App.tsx` is the frame, `lib/` what is shared, `components/` what is drawn in more than one place |
 | `src/plugins/<id>/` | One folder for each tab. `index.tsx` says what the plugin has (`src/lib/plugins.tsx`: `Plugin`) |
-| `worker/` | The server: `index.ts` has every route, `merge.ts` puts two devices together, `move.ts` moves the data. `agents.ts` is the door for agents (`/mcp`): `agentRead.ts` and `agentChange.ts` have their tools, `agentWrite.ts` saves what they change, with Undo |
+| `worker/` | The server: `index.ts` has every route, `merge.ts` puts two devices together, `move.ts` moves the data. `agents.ts` is the door for agents (`/mcp`): `agentRead.ts`, `agentChange.ts` and `agentCanvas.ts` have their tools, `canvasView.ts` shows them a canvas, `upload.ts` takes in their pictures, `agentWrite.ts` saves what they change, with Undo |
 | `shared/` | Used by the page and the server: dates, events, tasks and their sub-tasks, repeats, calendar files, notes as Markdown, routines, measures of Fitness |
 | `migrations/` | The tables, one file for each change. A file that is out never changes |
 | `desktop/` | The Windows app (Tauri). `src/local/` runs `worker/` on the PC, on a SQLite file |

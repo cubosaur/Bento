@@ -2,13 +2,13 @@
 // drag, the crop. Sizes stay the same at every zoom.
 
 import { useRef } from 'react';
-import type { ImageElement } from './model';
+import type { ImageElement } from '../../../shared/canvas/model';
 import { imageUrl } from './media';
 import { useSignal } from '../../lib/signal';
 import { selectionBounds } from './actions';
 import type { Session } from './doc';
 import type { Editor, Handle } from './editor';
-import { arrowEnds, boxOfElement, boxOfRect, boxStyle, pointIn, rectToScreen, worldToScreen, type Point, type SBox } from './geometry';
+import { arrowEnds, boxOfElement, boxOfRect, boxStyle, pointIn, rectToScreen, worldToScreen, type Point, type SBox } from '../../../shared/canvas/geometry';
 import { usePanLayer, useStoreVersion } from './hooks';
 import { ContextToolbar } from './Toolbars';
 import { cornerDeg, rotateCursor } from './cursors';

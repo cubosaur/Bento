@@ -84,25 +84,31 @@
  *
  * Every request reaches this code first, also the ones for the page (assets.run_worker_first
  * in wrangler.jsonc), and must carry a valid Cloudflare Access token for the Access
- * application "Bento" and an email on ACCESS_ALLOWED_EMAILS (access.ts). So a hostname that is
+ * application "Bento" and an email this server knows (access.ts), which also says whose Bento it
+ * is: each person has a database and buckets of their own (people.ts). So a hostname that is
  * bound to this Worker but not covered by Access shows nothing, not even the page. The one
  * exception is local development: DEV_ACCESS_BYPASS = "local-only" on a loopback connection
  * (npm run dev). That variable is never set in wrangler.jsonc.
  *
- * All data is in Cloudflare: text in the D1 database, images in the R2 bucket bento-media.
+ * All data is in Cloudflare: text in a D1 database, images in an R2 bucket.
  */
 
 import pkg from '../package.json';
 import { pastWith, repeatsOn, type PastRule, type SeriesRule } from '../shared/series';
+import { canvasSave } from './canvasParts';
+import type { Camera } from './canvasView';
+import { clearUploads, handleUpload, isUploadOf, openUpload, type Images } from './upload';
 import type { D1, D1Stmt, R2 } from './db';
 import { ACCESS_HEADER, AccessError, createVerifier, type Verifier } from './access';
 import type { Found } from './agentKit';
-import { agentTalk } from './agents';
-import { CHANGES_KEPT_DAYS, writer } from './agentWrite';
+import { placePictures } from './agentCanvas';
+import { agentTalk, openTo, type Opened } from './agents';
+import { ON_LOCKED, CHANGES_KEPT_DAYS, writer } from './agentWrite';
 import { GARMIN, garminGet, garminToken, GarminError, readActivities, readAge, readBattery, readDays, readFood, readHeart, readHrv, readHrvNight, readMoving, readNights, readOxygen, readVo2, readWeight, readZones, type Activity } from './garmin';
-import { handleMcp } from './mcp';
+import { handleMcp, ToolError } from './mcp';
 import { mayDelete, merge, mergeList, mergeMap, sentOf, type Sent } from './merge';
 import { begin, rowsOf, TABLES, takeRows, whatIsHere } from './move';
+import { allowedEmails, bentoOf, everyBento } from './people';
 import { newSealKey, openBox, sealFor, type Box, type SealKey } from './seal';
 
 export interface Env {
@@ -113,6 +119,8 @@ export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   ACCESS_ALLOWED_EMAILS?: string;
+  /** Other people with a Bento of their own on this server: { "<email>": "<name>" } (people.ts). */
+  PEOPLE?: unknown;
   DEV_ACCESS_BYPASS?: string;
   /** A Bento on a PC (desktop/src-tauri/src/local): the app that runs this code let the question in.
    *  `device`: another device of the person asks, not a window of that PC. `proven`: when the person
@@ -125,6 +133,15 @@ export interface Env {
    *  no address of its own, on a server of this PC (npm run demo). Not set: no way in for agents. */
   AGENTS_HOST?: string;
   ACCESS_AUD_AGENTS?: string;
+  /** A browser of Cloudflare (Browser Run), for the picture of a canvas that an agent asks for. */
+  BROWSER?: { quickAction(name: 'screenshot', options: object): Promise<Response> };
+  /** Local development only: a stand-in for it (scripts/camera.mjs). */
+  CAMERA_HOST?: string;
+  /** What makes the pictures of agents ready (Cloudflare Images), and the address they send them to
+   *  (upload.ts): a hostname of its own without a sign-in, where nothing but /upload/ is. "here": as
+   *  AGENTS_HOST. Without one of the two agents cannot add pictures. */
+  IMAGES?: Images;
+  UPLOAD_HOST?: string;
   /** Local development only: a stand-in for Garmin (scripts/garmin-proxy.mjs). */
   GARMIN_HOST?: string;
 }
@@ -198,9 +215,10 @@ function text(value: unknown, name: string, max: number, min = 0): string {
 /** One for each Access application: the page's, and the one of the agents. */
 const verifiers = new Map<string, Verifier>();
 function verifierOf(env: Env, aud: string | undefined): Verifier {
-  const key = `${env.ACCESS_TEAM_DOMAIN}|${aud}|${env.ACCESS_ALLOWED_EMAILS}`;
+  const emails = allowedEmails(env);
+  const key = `${env.ACCESS_TEAM_DOMAIN}|${aud}|${emails}`;
   let one = verifiers.get(key);
-  if (!one) verifiers.set(key, (one = createVerifier({ teamDomain: env.ACCESS_TEAM_DOMAIN, aud, allowedEmails: String(env.ACCESS_ALLOWED_EMAILS || '').split(',') })));
+  if (!one) verifiers.set(key, (one = createVerifier({ teamDomain: env.ACCESS_TEAM_DOMAIN, aud, allowedEmails: emails })));
   return one;
 }
 
@@ -235,14 +253,32 @@ function asksAsAgent(url: URL, env: Env): boolean {
 /** Where the person tells an agent to go; empty: there is no way in. */
 const agentsAt = (env: Env, origin: string): string => (env.AGENTS_HOST ? `${env.AGENTS_HOST === 'here' ? origin : `https://${env.AGENTS_HOST}`}/mcp` : '');
 
-async function identify(request: Request, env: Env, agent = false): Promise<string> {
-  if (typeof env.LOCAL === 'function') return homeOf(env);
+/** Where an agent sends pictures; empty: nowhere. */
+const uploadsAt = (env: Env, origin: string): string => (!env.UPLOAD_HOST || !env.IMAGES ? '' : env.UPLOAD_HOST === 'here' ? origin : `https://${env.UPLOAD_HOST}`);
+/** A request to that address. ("here" is for a server of this PC alone.) */
+function isUpload(request: Request, url: URL, env: Env): boolean {
+  if (!env.UPLOAD_HOST) return false;
+  return env.UPLOAD_HOST === 'here' ? url.pathname.startsWith('/upload/') && isDev(request, env) : url.hostname === env.UPLOAD_HOST;
+}
+
+/** Who asks, and their Bento: from here on `env` is the one of that person. */
+async function identify(request: Request, env: Env, agent = false): Promise<{ email: string; env: Env }> {
+  if (typeof env.LOCAL === 'function') return { email: await homeOf(env), env };
   // Local development only: wrangler dev rewrites the host to the address of Bento, but the
   // connecting address stays loopback. At Cloudflare's edge CF-Connecting-IP is always set by
   // Cloudflare to the client's public address, so this can never match in production.
-  if (isDev(request, env)) return 'dev@localhost';
+  if (isDev(request, env)) return { email: 'dev@localhost', env };
   const claims = await verifierOf(env, agent ? env.ACCESS_AUD_AGENTS : env.ACCESS_AUD).verify(request.headers.get(ACCESS_HEADER));
-  return String(claims.email || '');
+  const email = String(claims.email || '');
+  return { email, env: bentoOf(env, email) };
+}
+
+/** A page says whose Bento it shows (src/lib/api.ts). When that is not the person who is signed in
+ *  now, somebody else signed in on that device, and what the page still wants to save is not for
+ *  their Bento. (Who is signed in is always answered: so the page finds out.) */
+function isForAnother(request: Request, path: string, email: string): boolean {
+  const meant = request.headers.get('X-Bento-For');
+  return !!meant && path !== '/api/boot' && path !== '/api/me' && meant.toLowerCase() !== encodeURIComponent(email).toLowerCase();
 }
 
 // ---------- items ----------
@@ -2115,22 +2151,8 @@ async function handleCanvas(request: Request, env: Env, url: URL): Promise<Respo
       set.splice(0, set.length, ...set.filter((e) => !late.has((e as { id: string }).id)));
       del.splice(0, del.length, ...del.filter((x) => !late.has(x as string)));
     }
-    const things = JSON.stringify(set);
-    if (things.length > CANVAS_SAVE_MAX) throw new HttpError(413, 'the save is too large');
-    // The same few statements for any number of things (a request has only so many).
-    const out = (await env.DB.batch([
-      env.DB.prepare('UPDATE canvases SET rev = rev + 1, cover = coalesce(?2, cover), words = coalesce(?3, words), changed_at = ?4, updated_at = ?4 WHERE id = ?1').bind(id, cover, words, now),
-      env.DB.prepare(
-        `INSERT INTO canvas_items (canvas_id, id, body, rev, deleted, updated_at)
-         SELECT ?1, json_extract(value, '$.id'), value, (SELECT rev FROM canvases WHERE id = ?1), 0, ?3 FROM json_each(?2) WHERE true
-         ON CONFLICT (canvas_id, id) DO UPDATE SET body = excluded.body, rev = excluded.rev, deleted = 0, updated_at = excluded.updated_at`,
-      ).bind(id, things, now),
-      env.DB.prepare(
-        `UPDATE canvas_items SET deleted = 1, rev = (SELECT rev FROM canvases WHERE id = ?1), updated_at = ?3
-         WHERE canvas_id = ?1 AND deleted = 0 AND id IN (SELECT value FROM json_each(?2))`,
-      ).bind(id, JSON.stringify(del), now),
-      env.DB.prepare('SELECT rev FROM canvases WHERE id = ?').bind(id),
-    ])) as { results: { rev: number }[] }[];
+    if (JSON.stringify(set).length > CANVAS_SAVE_MAX) throw new HttpError(413, 'the save is too large');
+    const out = (await env.DB.batch([...canvasSave(env.DB, id, { set, del: del as string[], cover, words }, now), env.DB.prepare('SELECT rev FROM canvases WHERE id = ?').bind(id)])) as { results: { rev: number }[] }[];
     return json(200, { rev: out[3].results[0].rev, deleted: !!board.deleted_at });
   }
 
@@ -2707,7 +2729,8 @@ async function exportAll(env: Env, journal: boolean, cycle: boolean, fitness: bo
     env.DB.prepare(`SELECT * FROM canvas_items WHERE deleted = 0${locked ? '' : ' AND canvas_id IN (SELECT id FROM canvases WHERE locked = 0)'} ORDER BY canvas_id, id`).all(),
     env.DB.prepare('SELECT * FROM canvas_groups ORDER BY sort').all(),
     env.DB.prepare('SELECT * FROM canvas_tray WHERE deleted_at IS NULL ORDER BY created_at').all(),
-    env.DB.prepare('SELECT * FROM agent_changes ORDER BY at').all(),
+    // (They have the words of what they changed: of a locked canvas only with it.)
+    env.DB.prepare(`SELECT * FROM agent_changes AS c ${locked ? '' : `WHERE NOT ${ON_LOCKED}`} ORDER BY at`).all(),
   ]);
   const journalDays = journalRes?.results;
   const cycleDays = cycleRes?.results;
@@ -2749,6 +2772,7 @@ async function runBackup(env: Env) {
   // (Longer than that no device is away with its changes.)
   await env.DB.prepare('DELETE FROM edits WHERE updated_at < ?').bind(new Date(Date.now() - 400 * 86_400_000).toISOString()).run();
   await env.DB.prepare('DELETE FROM agent_changes WHERE at < ?').bind(new Date(Date.now() - CHANGES_KEPT_DAYS * 86_400_000).toISOString()).run();
+  await clearUploads(env.DB, env.MEDIA);
   if (!data) {
     env.COPY!();
     const result = { at: nowIso(), key: 'backups', items: 0, weekPages: 0 };
@@ -3016,28 +3040,88 @@ async function handleAgentChanges(request: Request, env: Env, url: URL, email: s
   throw new HttpError(404, 'no such API route');
 }
 
-/** An agent asks at /mcp. Its tools ask the routes above, as a page without the key of any lock. */
+/** How this server takes the picture of a page (canvasView.ts). */
+function cameraOf(env: Env, origin: string): Camera | undefined {
+  const local = env.DEV_ACCESS_BYPASS === 'local-only' && /^http:\/\/127\.0\.0\.1:\d+$/.test(env.CAMERA_HOST ?? '') ? env.CAMERA_HOST! : null;
+  const ask = (options: object) => (local ? fetch(local, { method: 'POST', body: JSON.stringify(options) }) : env.BROWSER!.quickAction('screenshot', options));
+  if (!local && !env.BROWSER) return undefined;
+  return {
+    async file(path) {
+      const res = await env.ASSETS.fetch(new Request(origin + path));
+      if (!res.ok || (res.headers.get('Content-Type') ?? '').startsWith('text/html')) throw new Error(`${path} is missing`);
+      return res.text();
+    },
+    async shoot(html, width, height) {
+      for (let again = false; ; again = true) {
+        const res = await ask({
+          html,
+          viewport: { width, height, deviceScaleFactor: 1 },
+          screenshotOptions: { type: 'png' },
+          waitForSelector: { selector: 'body[data-ready]', timeout: 15_000 },
+        });
+        if (res.ok) return { bytes: new Uint8Array(await res.arrayBuffer()), type: res.headers.get('Content-Type') ?? 'image/png' };
+        const said = (await res.text()).slice(0, 300);
+        if (res.status !== 429) throw new Error(`the browser answered ${res.status}: ${said}`);
+        // (Without a paid plan: one picture in ten seconds, ten minutes in a day.)
+        if (again) return null;
+        await new Promise((r) => setTimeout(r, 10_500));
+      }
+    },
+  };
+}
+
+/** Bento for an agent of this name. Its tools ask the routes above, as a page without the key of any
+ *  lock. */
+async function openedFor(env: Env, email: string, origin: string, agent: string): Promise<Opened> {
+  const [prefs, plugins] = await Promise.all([getPrefs(env), getPlugins(env)]);
+  const ask = ownCall(env, email, origin);
+  const at = uploadsAt(env, origin);
+  return {
+    version: VERSION,
+    off: plugins.off,
+    prefs,
+    ask,
+    search: (...what) => searchAll(env, ...what),
+    writer: writer(env.DB, ask, agent),
+    camera: cameraOf(env, origin),
+    upload: at ? async (goal) => `${at}/upload/${await openUpload(env.DB, agent, goal)}` : undefined,
+  };
+}
+
+/** An agent asks at /mcp. */
 async function handleAgents(request: Request, env: Env, email: string): Promise<Response> {
   const { origin, pathname } = new URL(request.url);
   if (pathname !== '/mcp') return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
-  const [prefs, plugins] = await Promise.all([getPrefs(env), getPlugins(env)]);
-  const ask = ownCall(env, email, origin);
-  return handleMcp(request, async (name) =>
-    agentTalk({ version: VERSION, off: plugins.off, prefs, ask, search: (...what) => searchAll(env, ...what), writer: writer(env.DB, ask, name === 'claude-code' ? 'Claude Code' : name || 'An agent') }),
-  );
+  return handleMcp(request, async (name) => agentTalk(await openedFor(env, email, origin, name === 'claude-code' ? 'Claude Code' : name || 'An agent')));
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, server: Env): Promise<Response> {
     const url = new URL(request.url);
     const pathname = url.pathname;
-    const agent = asksAsAgent(url, env);
+    const agent = asksAsAgent(url, server);
     const api = agent || pathname.startsWith('/api/');
     try {
+      // (No sign-in there: the one-time secret of the address is the key, upload.ts.)
+      if (isUpload(request, url, server)) {
+        // Whose it is says the secret too: only the Bento that gave it out knows it.
+        let env = server;
+        for (const its of everyBento(server)) {
+          if (!(await isUploadOf(its.DB, pathname))) continue;
+          env = its;
+          break;
+        }
+        return await handleUpload(request, env.DB, env.MEDIA, env.IMAGES, async (goal, sent, name) => {
+          const bento = openTo(await openedFor(env, '', url.origin, name));
+          if (!bento) throw new ToolError('The person does not let agents in any more.');
+          return placePictures(bento, goal, sent);
+        });
+      }
       // The sign-in is checked for the page too, not only for the data: see the top of this file.
       let email: string;
+      let env: Env;
       try {
-        email = await identify(request, env, agent);
+        ({ email, env } = await identify(request, server, agent));
       } catch (err) {
         if (!(err instanceof AccessError)) throw err;
         if (api) return json(403, { error: `not signed in: ${err.message}` });
@@ -3066,6 +3150,7 @@ export default {
         }
         return res;
       }
+      if (isForAnother(request, pathname, email)) return json(403, { error: 'another person is signed in', another: true });
       return await handleApi(request, env, email);
     } catch (err) {
       if (err instanceof HttpError) return json(err.status, { error: err.message });
@@ -3075,21 +3160,21 @@ export default {
   },
 
   async scheduled(event: { cron?: string }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
-    // Two clocks (wrangler.jsonc): Garmin every hour, the backup every night.
-    if (event.cron === FITNESS_CRON) {
-      ctx.waitUntil(
-        fitnessHourly(env).catch((err) => {
-          console.error('reading Garmin failed', err);
-          throw err;
-        }),
-      );
-      return;
-    }
-    ctx.waitUntil(
-      runBackup(env).catch((err) => {
-        console.error('nightly backup failed', err);
-        throw err;
-      }),
-    );
+    // Two clocks (wrangler.jsonc): Garmin every hour, the backup every night. For one person after
+    // the other (a backup holds all of their data at once); what fails for one does not stop the next.
+    const garmin = event.cron === FITNESS_CRON;
+    const all = async () => {
+      let failed: unknown;
+      for (const its of everyBento(env)) {
+        try {
+          await (garmin ? fitnessHourly(its) : runBackup(its));
+        } catch (err) {
+          console.error(garmin ? 'reading Garmin failed' : 'nightly backup failed', err);
+          failed ??= err;
+        }
+      }
+      if (failed) throw failed;
+    };
+    ctx.waitUntil(all());
   },
 };

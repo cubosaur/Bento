@@ -7,7 +7,7 @@ import { undoChoice } from '../../lib/undo';
 import type { Editor } from './editor';
 import { imageFiles, linksIn, storeImage } from './images';
 import { thumbUrl } from './media';
-import { nameOfUrl, shortUrl } from './model';
+import { nameOfUrl, shortUrl } from '../../../shared/canvas/model';
 import { prefs, setView, view } from './prefs';
 import { addToTray, fromElsewhere, takeFromTray, tray, type TrayItem } from './store';
 

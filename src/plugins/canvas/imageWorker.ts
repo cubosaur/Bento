@@ -3,7 +3,7 @@
  * transparent pixels; a copy of 1024 px and one of 240 px, both WebP. The picture that was dropped
  * is not kept as it was: no place, no camera, nothing else that a file can carry goes along. */
 
-import { IMAGE_MAX_SIDE, PREVIEW_MAX_SIDE, THUMB_MAX_SIDE } from './model';
+import { IMAGE_MAX_SIDE, PREVIEW_MAX_SIDE, THUMB_MAX_SIDE } from '../../../shared/canvas/model';
 
 const JPEG_QUALITY = 0.9;
 const WEBP_QUALITY = 0.9;

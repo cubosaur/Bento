@@ -1,3 +1,4 @@
+import { onAgentChange } from '../../lib/agents';
 import { ApiError, call, newId } from '../../lib/api';
 import { beforeLeave } from '../../lib/desktop';
 import { createPinLock, type PinAnswer } from '../../lib/pinLock';
@@ -7,10 +8,10 @@ import { Changes, copyDelete, copyGet, copyPut } from '../../lib/store';
 import { Signal, toast } from '../../lib/signal';
 import { tagHolder } from '../../lib/tags';
 import { remember, undoPlace, type Can } from '../../lib/undo';
-import { coverOf, wordsOf } from './coverData';
+import { coverOf, wordsOf } from '../../../shared/canvas/coverData';
 import { CanvasStore, sameThing, Session, stepped, type Changed, type Now } from './doc';
 import { dropPreviews } from './media';
-import type { CanvasElement } from './model';
+import type { CanvasElement } from '../../../shared/canvas/model';
 import { DEVICE, prefs, setView, view } from './prefs';
 
 /* Canvas on this page: the canvases with their groups, the tray, the canvas that is open, its
@@ -672,6 +673,13 @@ export async function lookForNews(): Promise<void> {
     /* no connection: the next time */
   }
 }
+
+// An agent changed something: the canvases, and what is on the open one.
+onAgentChange(() => {
+  if (!boards.value) return;
+  void readList();
+  void lookForNews();
+});
 
 // ---------- saving ----------
 

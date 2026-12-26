@@ -1,10 +1,10 @@
 // The edits of a canvas. All go through session.transact(): one step of Undo each.
 
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
-import type { ArrowElement, ArrowEnd, CanvasElement, FrameElement, ImageElement, PenElement, TextElement } from './model';
+import type { ArrowElement, ArrowEnd, CanvasElement, FrameElement, ImageElement, PenElement, TextElement } from '../../../shared/canvas/model';
 import { randomId } from './util';
-import { settle } from './frames';
-import { arrowEnds, bounds, localToWorld, normDeg, rotateAround, union, type Point, type Rect } from './geometry';
+import { settle } from '../../../shared/canvas/frames';
+import { arrowEnds, bounds, localToWorld, normDeg, rotateAround, union, type Point, type Rect } from '../../../shared/canvas/geometry';
 import type { Session } from './doc';
 
 export function newId(): string {
@@ -138,20 +138,6 @@ export function cloneElements(session: Session, els: CanvasElement[], dx: number
 }
 
 // ---------------------------------------------------------------- move and resize
-
-/** New props of an element moved by (dx, dy). */
-export function movedProps(el: CanvasElement, dx: number, dy: number): Partial<CanvasElement> {
-  if (el.type === 'frame' && el.base) return { x: el.x + dx, y: el.y + dy, base: { ...el.base, x: el.base.x + dx, y: el.base.y + dy } } as Partial<FrameElement>;
-  if (el.type === 'arrow') {
-    return {
-      x: el.x + dx,
-      y: el.y + dy,
-      a: el.a.bind ? el.a : { x: el.a.x + dx, y: el.a.y + dy },
-      b: el.b.bind ? el.b : { x: el.b.x + dx, y: el.b.y + dy },
-    } as Partial<ArrowElement>;
-  }
-  return { x: el.x + dx, y: el.y + dy };
-}
 
 /** New props of an element scaled from the anchor point (ax, ay). A rotated element only
  *  scales the same in x and y (sx = sy): its centre moves, and it keeps its angle. */

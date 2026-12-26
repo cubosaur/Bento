@@ -1,5 +1,5 @@
-import type { CanvasElement } from './model';
-import { arrowEnds } from './geometry';
+import type { CanvasElement } from '../../../shared/canvas/model';
+import { arrowEnds, backToFront } from '../../../shared/canvas/geometry';
 import { Signal } from './util';
 
 /* One canvas in memory. `CanvasStore`: what is on it, each thing a plain object that is replaced
@@ -7,15 +7,6 @@ import { Signal } from './util';
  * transaction (`transact`), and it says what changed: to be saved, and as a step of Undo
  * (store.ts does both). Bento has one person, so the last
  * save of a thing wins. */
-
-function cmp(a: CanvasElement, b: CanvasElement): number {
-  // Frames always below the other elements.
-  const fa = a.type === 'frame' ? 0 : 1;
-  const fb = b.type === 'frame' ? 0 : 1;
-  if (fa !== fb) return fa - fb;
-  if (a.z !== b.z) return a.z < b.z ? -1 : 1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
 
 /** What a thing is, or that it is gone. */
 export type Now = CanvasElement | undefined;
@@ -64,7 +55,7 @@ export class CanvasStore {
 
   /** All elements, bottom to top. */
   all(): CanvasElement[] {
-    return (this.sorted ??= [...this.snap.values()].sort(cmp));
+    return (this.sorted ??= [...this.snap.values()].sort(backToFront));
   }
 
   getVersion = (): number => this.version;

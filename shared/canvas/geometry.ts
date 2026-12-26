@@ -1,4 +1,4 @@
-import type { ArrowElement, ArrowEnd, CanvasElement, PenElement, ShapeElement } from './model';
+import type { ArrowElement, ArrowEnd, CanvasElement, FrameElement, PenElement, ShapeElement } from './model';
 
 export interface Point {
   x: number;
@@ -327,4 +327,29 @@ export function insideShape(el: ShapeElement, r: Rect): boolean {
 /** True when the world point is inside a shape (in its line, also without fill). */
 export function inShape(el: ShapeElement, p: Point): boolean {
   return inOutline(el, worldToLocal(el, p));
+}
+
+// ------------------------------------------------------------------ order, move
+
+/** From the back to the front: frames always below the other elements. */
+export function backToFront(a: CanvasElement, b: CanvasElement): number {
+  const fa = a.type === 'frame' ? 0 : 1;
+  const fb = b.type === 'frame' ? 0 : 1;
+  if (fa !== fb) return fa - fb;
+  if (a.z !== b.z) return a.z < b.z ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** New props of an element moved by (dx, dy). */
+export function movedProps(el: CanvasElement, dx: number, dy: number): Partial<CanvasElement> {
+  if (el.type === 'frame' && el.base) return { x: el.x + dx, y: el.y + dy, base: { ...el.base, x: el.base.x + dx, y: el.base.y + dy } } as Partial<FrameElement>;
+  if (el.type === 'arrow') {
+    return {
+      x: el.x + dx,
+      y: el.y + dy,
+      a: el.a.bind ? el.a : { x: el.a.x + dx, y: el.a.y + dy },
+      b: el.b.bind ? el.b : { x: el.b.x + dx, y: el.b.y + dy },
+    } as Partial<ArrowElement>;
+  }
+  return { x: el.x + dx, y: el.y + dy };
 }

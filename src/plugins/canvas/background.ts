@@ -6,7 +6,7 @@
 // The dots: one sharp screen pixel each, 16 px apart at 100 %, all of the same grey. They are
 // drawn on a canvas (DotLayer), each on a whole screen pixel: CSS gradients made soft, larger dots.
 
-import type { Camera } from './geometry';
+import type { Camera } from '../../../shared/canvas/geometry';
 import type { Background } from './prefs';
 
 /** Distance of the grid in world px (Miro: 24). */

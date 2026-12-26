@@ -7,7 +7,9 @@ import type { Occurs } from '../shared/events';
 import { clockOf, deviceClock, feedEvents, near, parseFeed } from '../shared/ical';
 import type { TaskState } from '../shared/tasks';
 import type { Writer } from './agentWrite';
+import type { Camera } from './canvasView';
 import { type Content, ToolError } from './mcp';
+import type { Goal } from './upload';
 
 /** What was found (worker/index.ts: searchAll). */
 export interface Found {
@@ -32,6 +34,13 @@ export interface Bento {
   /** The plugins agents may also change something of. */
   changes: string[];
   writer: Writer;
+  /** To see a canvas (canvasView.ts); none: this server cannot. */
+  camera?: Camera;
+  /** Opens a one-time address for pictures (upload.ts) and gives what comes before the number of each
+   *  one; none: this server has no such address. */
+  upload?: (goal: Goal) => Promise<string>;
+  /** The person has the light look. */
+  light: boolean;
 }
 
 export interface Tag { id: string; name: string; parentId: string | null }

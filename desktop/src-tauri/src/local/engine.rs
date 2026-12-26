@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(b.ask("PUT", "/api/media/pic-m", &[("Content-Type", "image/webp")], picture.clone()).status, 200);
         assert_eq!(b.json("PUT", "/api/canvas/boards/one", &[], json!({ "name": "Reef ☘" })).0, 200);
         let thing = json!({ "id": "a", "type": "image", "x": 0, "y": 0, "w": 300, "h": 200, "z": "a0", "asset": "pic", "nw": 3000, "nh": 2000 });
-        assert_eq!(b.json("PUT", "/api/canvas/boards/one/items", &[], json!({ "set": [thing], "del": [] })).0, 200);
+        assert_eq!(b.json("PUT", "/api/canvas/boards/one/items", &[], json!({ "set": [thing.clone()], "del": [] })).0, 200);
 
         let call = |name: &str, args: J| {
             let meta = json!({ "io.modelcontextprotocol/protocolVersion": "2026-07-28" });
@@ -394,6 +394,14 @@ mod tests {
         let strip = |l: &J| l.as_array().unwrap().iter().map(|i| (i["id"].clone(), i["day"].clone(), i["state"].clone())).collect::<Vec<_>>();
         assert_eq!(strip(&tasks()), strip(&before));
         assert_eq!(b.json("GET", "/api/week?start=2026-06-01", &[], J::Null).1["page"]["body"], "");
+
+        // The same for a canvas.
+        let things = || b.json("GET", "/api/canvas/boards/one", &[], J::Null).1["items"].clone();
+        let said = call("change_canvas", json!({ "canvas": "reef ☘", "changes": [{ "add": "note", "text": "Calm ☘", "right_of": "a" }, { "add": "frame", "text": "Morning", "things": ["a", "Calm"] }] }));
+        assert_eq!(said["isError"], false, "{said}");
+        assert_eq!(things().as_array().unwrap().len(), 3);
+        assert_eq!(call("undo_changes", json!({}))["isError"], false);
+        assert_eq!(things(), json!([thing]));
 
         let start = std::time::Instant::now();
         let said = call("read_pictures", json!({ "from": "reef" }));

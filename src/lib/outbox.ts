@@ -1,4 +1,4 @@
-import { ApiError, call, net } from './api';
+import { ApiError, call, meantFor, net } from './api';
 import { Signal } from './signal';
 import type { Changes } from './store';
 
@@ -365,7 +365,8 @@ async function transmit(e: Live): Promise<void> {
   e.running = true;
   const now = Date.now();
   const ages = e.fields && Object.fromEntries(Object.entries(e.fields).map(([f, at]) => [f, Math.max(0, now - at)]));
-  const headers: Record<string, string> = { 'X-Bento-Device': DEVICE, 'X-Bento-Age': String(Math.max(0, now - e.at)) };
+  // (Whose change it is: with somebody else signed in by now, the server does not take it.)
+  const headers: Record<string, string> = { ...meantFor(e.mail), 'X-Bento-Device': DEVICE, 'X-Bento-Age': String(Math.max(0, now - e.at)) };
   if (ages) headers['X-Bento-Ages'] = JSON.stringify(ages);
   if (e.type) headers['Content-Type'] = e.type;
   const body = e.type ? (e.body as Blob) : e.body === undefined ? undefined : JSON.stringify(e.base ? { ...(e.body as object), _base: e.base } : e.body);
@@ -559,6 +560,9 @@ export const ready: Promise<void> = (async () => {
 net.ready = ready;
 // A window that was closed while this one stays open.
 window.setInterval(() => void adopt().then(pump, () => undefined), 60_000);
+
+/** Something of another person than this one waits here (and shows: it lies over what the server gives). */
+export const holdsAnother = (mail: string): boolean => list.some((e) => !!e.mail && e.mail !== mail);
 
 /** Another person signed in: nothing of the one before is sent. */
 export async function outboxClear(): Promise<void> {

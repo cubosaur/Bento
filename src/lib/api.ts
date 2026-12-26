@@ -200,10 +200,15 @@ export const net = {
   missed: () => {},
   /** Who is signed in ('': not known yet). */
   mail: () => '',
+  /** Somebody else is signed in than the person whose Bento this page shows. */
+  another: () => {},
   /** The last question met the sign-in and not Bento. */
   signin: () => expired,
 };
 let expired = false;
+
+/** Whose Bento this page shows: the server refuses what is not for the person who is signed in. */
+export const meantFor = (mail: string): Record<string, string> => (mail ? { 'X-Bento-For': encodeURIComponent(mail) } : {});
 
 /** One question to the Worker. A plugin whose routes need more than `api` has (a header of its
  *  own: the journal) asks with this. */
@@ -214,7 +219,7 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
     const early = init ? undefined : window.__early?.[path];
     if (early) delete window.__early![path];
     // (manual: a sign-in that ended answers with the way to the sign-in page, and says so here.)
-    res = await (early ?? fetch(path, { ...init, credentials: 'same-origin', redirect: 'manual', headers: { 'Content-Type': 'application/json', ...init?.headers } }));
+    res = await (early ?? fetch(path, { ...init, credentials: 'same-origin', redirect: 'manual', headers: { 'Content-Type': 'application/json', ...meantFor(net.mail()), ...init?.headers } }));
   } catch {
     // (The first questions of index.html follow the way to the sign-in page, and end here.)
     net.missed();
@@ -237,6 +242,7 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
     expired = false;
     net.reached();
   }
+  if (res.status === 403 && (body as { another?: boolean } | null)?.another) net.another();
   if (!init) await net.ready;
   if (!res.ok) throw new ApiError(res.status, (body as { error?: string })?.error || `request failed (${res.status})`, body);
   return body as T;

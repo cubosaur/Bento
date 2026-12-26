@@ -1,4 +1,5 @@
-/* What an agent can change (agents.ts: which of it, and when; agentWrite.ts saves it, with Undo).
+/* What an agent can change (agents.ts: which of it, and when; agentWrite.ts saves it, with Undo; a
+ * canvas: agentCanvas.ts).
  *
  * A thing is named as a person names it: a task by its text and its day, a tag by its path. All that
  * one call asks for is checked first and saved together, so an answer that says what is wrong means
@@ -7,131 +8,18 @@
 
 import { addDays, daysBetween, fmtTime, fromClock, mondayOf, weekNumber } from '../shared/dates';
 import { eventsOn } from '../shared/events';
-import { nearest } from '../shared/names';
 import { toHtml, toMarkdown } from '../shared/noteText';
 import { polishAll } from '../shared/points';
 import { splitChange, splitDelete, type RepeatChoice, type Repeating } from '../shared/repeats';
 import { marksOf, type Data, type Routine } from '../shared/routines';
 import { changeItem, moveItem, prune, settle, type ItemChange, type TaskState } from '../shared/tasks';
-import { boot, eventsOf, get, isDay, line, sayDay, tagged, tagsOf, ROLES, type Bento, type Boot, type Event, type Item, type Note, type Tree } from './agentKit';
-import { Moved, TooMuch, type Kind, type Part } from './agentWrite';
+import { CanvasDeletes, canvasTools } from './agentCanvas';
+import { boot, eventsOf, get, line, sayDay, tagged, tagsOf, ROLES, type Bento, type Boot, type Event, type Item, type Note } from './agentKit';
+import { day, done, each, has, listOf, MOST, none, oneOf, partsOf, pick, quote, remembered, replaced, tagOf, when, words, type Args } from './agentSay';
+import type { Part } from './agentWrite';
 import { type Content, type Tool, ToolError } from './mcp';
 
-type Args = Record<string, unknown>;
 const fresh = () => crypto.randomUUID();
-const MOST = 30;
-
-// ---------- what an agent says ----------
-
-const has = (a: Args, name: string) => a[name] !== undefined && a[name] !== null;
-/** A text that is there; undefined: it was not given. */
-function words(a: Args, name: string, most: number, empty = false): string | undefined {
-  if (!has(a, name)) return undefined;
-  const v = a[name];
-  if (typeof v !== 'string') throw new ToolError(`"${name}" is a text.`);
-  if (v.length > most) throw new ToolError(`"${name}" has at most ${most} letters.`);
-  if (!empty && !v.trim()) throw new ToolError(`"${name}" is empty.`);
-  return v;
-}
-function day(a: Args, name: string): string | undefined {
-  if (!has(a, name)) return undefined;
-  if (!isDay(a[name]) || (a[name] as string) < '2000-01-01' || (a[name] as string) > '2199-12-31') throw new ToolError(`"${name}" must be a date such as 2026-06-03.`);
-  return a[name] as string;
-}
-function oneOf<T extends string>(a: Args, name: string, list: readonly T[]): T | undefined {
-  if (!has(a, name)) return undefined;
-  if (!list.includes(a[name] as T)) throw new ToolError(`"${name}" is one of: ${list.join(', ')}.`);
-  return a[name] as T;
-}
-const none = (v: unknown) => typeof v === 'string' && v.trim().toLowerCase() === 'none';
-const quote = (text: string) => `"${line(text, 120)}"`;
-const when = (d: string, today: string) => sayDay(d, today);
-
-/** The list of changes of a call, each with only the fields there are. */
-function listOf(args: Args, name: string, fields: Record<string, object>): Args[] {
-  const list = args[name];
-  if (!Array.isArray(list) || !list.length) throw new ToolError(`"${name}" is a list with at least one change.`);
-  if (list.length > MOST) throw new ToolError(`At most ${MOST} changes at once.`);
-  return list.map((c, i) => {
-    if (!c || typeof c !== 'object' || Array.isArray(c)) throw new ToolError(`Change ${i + 1} is not an object.`);
-    const other = Object.keys(c).find((k) => !(k in fields));
-    if (other) throw new ToolError(`Change ${i + 1}: there is no "${line(other, 60)}". It takes: ${Object.keys(fields).join(', ')}.`);
-    return c as Args;
-  });
-}
-/** Each change of a call in turn; what is wrong with one says which. */
-async function each(list: Args[], run: (c: Args) => Promise<void> | void): Promise<void> {
-  for (const [i, c] of list.entries()) {
-    try {
-      await run(c);
-    } catch (err) {
-      if (err instanceof ToolError && list.length > 1) throw new ToolError(`Nothing was changed. Change ${i + 1}: ${err.message}`);
-      throw err;
-    }
-  }
-}
-
-/** The thing that is meant: by its id, its name, or a part of its name that only one has. */
-function pick<T>(list: T[], said: string, name: (t: T) => string, id: (t: T) => string, about: (t: T) => string): T | null {
-  const low = said.trim().toLowerCase();
-  const hit = [(t: T) => id(t) === said.trim(), (t: T) => name(t).trim().toLowerCase() === low, (t: T) => name(t).toLowerCase().includes(low)].map((f) => list.filter(f)).find((l) => l.length) ?? [];
-  if (hit.length > 1) throw new ToolError(`More than one fits ${quote(said)}: ${hit.slice(0, 8).map((t) => `${about(t)}, id ${id(t)}`).join('; ')}. Give the id in the place of the name.`);
-  return hit[0] ?? null;
-}
-
-/** The tag of a change: its id, null for "none", undefined when it was not given. */
-function tagOf(tree: Tree, a: Args, name = 'tag'): string | null | undefined {
-  if (!has(a, name)) return undefined;
-  if (none(a[name])) return null;
-  const said = words(a, name, 200)!;
-  const low = said.trim().toLowerCase().replace(/\s*[>›/]\s*/g, ' › ');
-  const all = [...tree.path];
-  const hit = [all.filter(([id]) => id === said), all.filter(([, p]) => p.toLowerCase() === low), all.filter(([, p]) => p.toLowerCase().endsWith(` › ${low}`))].find((l) => l.length) ?? [];
-  if (hit.length > 1) throw new ToolError(`More than one tag is called ${quote(said)}: ${hit.map(([, p]) => p).join(', ')}.`);
-  if (!hit.length) throw new ToolError(all.length ? `There is no tag ${quote(said)}. There are: ${all.map(([, p]) => p).join(', ')}.` : 'There are no tags.');
-  return hit[0][0];
-}
-
-/** The tag that things of this name had last (src/lib/tagMemory.ts). */
-function remembered(b: Boot, tree: Tree, name: string): string | null {
-  return nearest(name, (b.hints ?? []).filter((h) => tree.path.has(h.tagId)).map((h) => ({ text: h.text, value: h.tagId })), false);
-}
-
-/** Exactly one place, as an editor replaces a text. */
-function replaced(text: string, list: unknown, where: string): string {
-  if (!Array.isArray(list) || !list.length) throw new ToolError('"replace" is a list of { old, new }.');
-  for (const r of list as Args[]) {
-    const [from, to] = [words(r ?? {}, 'old', 20_000), words(r ?? {}, 'new', 20_000, true)];
-    if (from === undefined || to === undefined) throw new ToolError('"replace" is a list of { old, new }.');
-    const n = text.split(from).length - 1;
-    if (n !== 1) throw new ToolError(`${n ? `${n} places` : 'No place'} in ${where} ${n > 1 ? 'have' : 'has'} ${quote(from)}: "old" must be there exactly once, letter by letter as it was read.`);
-    text = text.replace(from, () => to);
-  }
-  return text;
-}
-
-/** Saves, and says what was done. */
-async function done(bento: Bento, parts: Part[], what: string[]): Promise<Content[]> {
-  if (!parts.length) return [{ type: 'text', text: 'Nothing changed: it is so already.' }];
-  try {
-    const { id, failed } = await bento.writer.write(parts, what);
-    return [{ type: 'text', text: [...what, ...(failed.length ? ['', 'This did not work:', ...failed.map((f) => `- ${f}`)] : []), '', `(Change ${id}: undo_changes takes it back.)`].join('\n') }];
-  } catch (err) {
-    if (err instanceof Moved) throw new ToolError('Nothing was changed: these notes were changed by somebody else just now. Read them again first.');
-    if (err instanceof TooMuch) throw new ToolError('Nothing was changed: that is too much text for one call. Do it in parts.');
-    throw err;
-  }
-}
-
-/** What of the things in a list differs from how they were. */
-function partsOf(kind: Kind, was: Map<string, object | null>, now: Map<string, object | null>, name: (t: never) => string): Part[] {
-  const out: Part[] = [];
-  for (const [id, after] of now) {
-    const before = was.get(id) ?? null;
-    if (JSON.stringify(before) !== JSON.stringify(after)) out.push({ kind, id, name: name((after ?? before) as never), before: before as Record<string, unknown> | null, after: after as Record<string, unknown> | null });
-  }
-  return out;
-}
 
 // ---------- tasks ----------
 
@@ -830,6 +718,8 @@ const KINDS: { kind: string; plugin: string }[] = [
   { kind: 'achievement', plugin: 'achievements' },
   { kind: 'tag', plugin: 'tags' },
   { kind: 'routine', plugin: 'consistency' },
+  { kind: 'thing on a canvas', plugin: 'canvas' },
+  { kind: 'canvas', plugin: 'canvas' },
 ];
 
 async function deleteThings(bento: Bento, kinds: string[], fields: Record<string, object>, args: Args): Promise<Content[]> {
@@ -839,6 +729,7 @@ async function deleteThings(bento: Bento, kinds: string[], fields: Record<string
   const what: string[] = [];
   const tasks = new Tasks(bento);
   const weeks = new Map<string, { body: string; cards: Card[]; next: Card[] }>();
+  const canvases = new CanvasDeletes(bento);
   const gone = new Set<string>();
   const once = (id: string, name: string) => {
     if (gone.has(id)) throw new ToolError(`${name} is there twice.`);
@@ -892,6 +783,15 @@ async function deleteThings(bento: Bento, kinds: string[], fields: Record<string
       const { had, n } = await get<{ had: Record<string, string[]>; n: number }>(bento, `/api/tags/${id}/had`);
       parts.push({ kind: 'tagGone', id, name: quote(t.name), before: { name: t.name, parentId: t.parentId, color: t.color ?? null, sort: t.sort ?? 0 }, had });
       what.push(`Deleted tag ${tree.path.get(id)}: ${n ? `${n} things that had it ${t.parentId ? `have ${tree.path.get(t.parentId)}` : 'have no tag'} now` : 'nothing had it'}`);
+    } else if (kind === 'canvas') {
+      const [part, said] = await canvases.whole(name);
+      once(part.id, part.name);
+      parts.push(part);
+      what.push(said);
+    } else if (kind === 'thing on a canvas') {
+      const on = words(c, 'canvas', 120);
+      if (!on) throw new ToolError('On which "canvas"? Give its name.');
+      what.push(await canvases.thing(on, name));
     } else {
       const r = findRoutine((await routinesOf(bento)).routines.filter((x) => !(x.until && x.until <= today)), name);
       once(r.id, quote(r.name));
@@ -901,7 +801,7 @@ async function deleteThings(bento: Bento, kinds: string[], fields: Record<string
     }
   });
   for (const [monday, w] of weeks) parts.push({ kind: 'week', id: monday, name: `the notes of week ${weekNumber(monday)}`, before: w.body, after: saved(w.next) });
-  return done(bento, [...tasks.parts(), ...parts], what);
+  return done(bento, [...tasks.parts(), ...canvases.parts(), ...parts], what);
 }
 
 // ---------- the list ----------
@@ -929,6 +829,7 @@ export function changeTools(bento: Bento): Tool[] {
   if (kinds.length) add('change_notes', `Change ${kinds.map((k) => (k === 'meetings' ? 'meeting notes' : k)).join(' and ')}`, `Adds ${kinds.map((k) => (k === 'meetings' ? 'meeting notes' : k)).join(' and ')}, and changes them.`, 'changes', RECORD(kinds), (a) => changeNotes(bento, kinds, a), {}, {}, ['kind']);
   if (may('tags')) add('change_tags', 'Change tags', 'Adds tags, and renames, colours or moves them.', 'changes', TAG, (a) => changeTags(bento, a));
   if (may('consistency')) add('change_routines', 'Change routines', 'Ticks routines, on any day that has come, adds them and changes them.', 'changes', ROUTINE, (a) => changeRoutines(bento, a));
+  if (may('canvas')) out.push(...canvasTools(bento));
   const gone = KINDS.filter((k) => may(k.plugin)).map((k) => k.kind);
   if (gone.length) {
     const fields: Record<string, object> = {
@@ -936,6 +837,7 @@ export function changeTools(bento: Bento): Tool[] {
       name: TEXT('Its text, title or name, or a part that only it has.'),
       day: DATE('The day it is on (a weekly note: any day of its week)'),
       ...(gone.includes('event') ? { which: EVENT.which } : {}),
+      ...(gone.includes('canvas') ? { canvas: TEXT('The canvas the thing is on. (Its "name": its text, or the id of a picture.)') } : {}),
     };
     add('delete_things', 'Delete', 'Deletes things. Say to the person what will go before you do it. undo_changes brings them back.', 'things', fields, (a) => deleteThings(bento, gone, fields, a), { deletes: true }, {}, ['kind', 'name']);
   }
@@ -949,6 +851,7 @@ export function changeTools(bento: Bento): Tool[] {
       run: async (a) => {
         const got = await bento.writer.undo(words(a, 'change', 40)?.trim(), bento.changes);
         if (!got) throw new ToolError(has(a, 'change') ? 'There is no such change that agents may take back: read_changes has them.' : 'There is nothing to undo.');
+        if (!got.change.undone) throw new ToolError('Nothing was undone: that canvas is locked with a PIN now. Tell the person.');
         return [{ type: 'text', text: [`Undone: change ${got.change.id}`, got.change.what, ...(got.left.length ? ['', `Changed since, and left as they are: ${got.left.join(', ')}.`] : [])].join('\n') }];
       },
     });

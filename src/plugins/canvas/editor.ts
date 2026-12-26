@@ -7,8 +7,8 @@ import { calm } from '../../lib/look';
 import { toast } from '../../lib/signal';
 import { undo, undoKey } from '../../lib/undo';
 import { inPage } from '../../lib/zoom';
-import type { ArrowElement, CanvasElement, FrameElement, ImageElement, LinkElement, PenElement, ShapeElement, StickyElement, TextElement } from './model';
-import { LINK_H, LINK_W, nameOfUrl } from './model';
+import type { ArrowElement, CanvasElement, FrameElement, ImageElement, LinkElement, PenElement, ShapeElement, StickyElement, TextElement } from '../../../shared/canvas/model';
+import { LINK_H, LINK_W, nameOfUrl } from '../../../shared/canvas/model';
 import type { Session } from './doc';
 import { imageUrl } from './media';
 import { addToTray, keepClip, lastClip, takeFromTray, type TrayItem } from './store';
@@ -18,7 +18,6 @@ import {
   bringToFront,
   cloneElements,
   deleteElements,
-  movedProps,
   newId,
   patchElements,
   patchOne,
@@ -33,6 +32,7 @@ import {
 import {
   anchoredEnd,
   arrowEnds,
+  movedProps,
   bounds,
   cameraStep,
   center,
@@ -58,12 +58,12 @@ import {
   type Camera,
   type Point,
   type Rect,
-} from './geometry';
+} from '../../../shared/canvas/geometry';
 import { exitElements, glideFrames, glideFrom, markFresh, type Was } from './motion';
 import { DEFAULT_FONT, fontsVersion, loadFont } from './fonts';
 import { ImageInserter, linksIn } from './images';
-import { widthsOf } from './palette';
-import { boxProps, fitFrames, frameAt, holdsFor, membersOf, pull, rebase, settle, type Hold } from './frames';
+import { widthsOf } from '../../../shared/canvas/palette';
+import { boxProps, fitFrames, frameAt, holdsFor, membersOf, pull, rebase, settle, type Hold } from '../../../shared/canvas/frames';
 import { cornerDeg } from './cursors';
 import { keepPlace, placeOf } from './prefs';
 

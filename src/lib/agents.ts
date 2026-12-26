@@ -22,7 +22,7 @@ export interface AgentPrefs {
 /** The plugins agents can see something of, and change something of (worker/agents.ts: SEEN,
  *  CHANGED). */
 export const AGENTS_SEE = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'canvas', 'consistency', 'fitness'];
-export const AGENTS_CHANGE = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'consistency'];
+export const AGENTS_CHANGE = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'canvas', 'consistency'];
 
 const KEY = 'bento.agents';
 const listOf = (all: string[], v: unknown) => (Array.isArray(v) ? all.filter((id) => v.includes(id)) : []);
@@ -144,7 +144,8 @@ export const agentChanges = async (): Promise<AgentChange[]> => (await call<{ ch
 /** Take a change of an agent back. What the person changed since stays. */
 export async function undoAgentChange(id: string): Promise<void> {
   try {
-    const { left } = await call<{ left: string[] }>('/api/agents/undo', { method: 'POST', body: JSON.stringify({ id }) });
+    const { left, change } = await call<{ left: string[]; change: AgentChange }>('/api/agents/undo', { method: 'POST', body: JSON.stringify({ id }) });
+    if (!change.undone) return void toast('That canvas is locked.', true);
     toast(left.length ? `Undone. Changed since, so it stays: ${left.join(', ')}.` : 'Undone.', false, { kind: 'agent' });
     readAll();
     void look();

@@ -1,6 +1,6 @@
 import { api, net, type Boot } from './api';
 import { email } from './app';
-import { outboxClear } from './outbox';
+import { holdsAnother, outboxClear } from './outbox';
 import { unsaved } from './saver';
 import type { Signal } from './signal';
 import { BOOT_KEY, copyClear } from './store';
@@ -115,15 +115,25 @@ function withMine<T extends { text: string }>(now: T[], before: T[], server: T[]
   return [...mine, ...server.filter((h) => !mine.some((m) => key(m) === key(h)))];
 }
 
+/** Another person is signed in than the one of the copy: nothing of the one before may show, be sent
+ *  or stay on this device, also not their settings and the pictures they saw. */
+async function forgetPerson(): Promise<void> {
+  await Promise.all([copyClear(), outboxClear(), 'caches' in window ? caches.delete('bento-media') : false]);
+  try {
+    for (const key of Object.keys(localStorage)) if (/^(bento|hq)\./.test(key)) localStorage.removeItem(key);
+  } catch {
+    /* no storage: nothing is there */
+  }
+  location.reload();
+}
+
 /** What the server says. It replaces the copy; from then on the copy follows every change. */
 export async function bootFromServer(): Promise<Boot> {
   reading = true;
   try {
     const boot = await api.boot();
-    if (hadCopy && email.value !== boot.email) {
-      // Another person than the one of the copy: nothing of it may show or be sent.
-      await Promise.all([copyClear(), outboxClear()]);
-      location.reload();
+    if ((hadCopy && email.value !== boot.email) || holdsAnother(boot.email)) {
+      await forgetPerson();
       return new Promise<Boot>(() => undefined);
     }
     const given = boot as unknown as Record<string, unknown>;
@@ -168,9 +178,7 @@ export async function bootAgain(now = false): Promise<void> {
   try {
     const boot = await api.boot();
     if (email.value && email.value !== boot.email) {
-      await Promise.all([copyClear(), outboxClear()]);
-      location.reload();
-      return;
+      return await forgetPerson();
     }
     const given = boot as unknown as Record<string, unknown>;
     for (const l of lists) {
@@ -190,3 +198,5 @@ export async function bootAgain(now = false): Promise<void> {
     reading = false;
   }
 }
+// (A page that stays open: the answer says who is signed in, and makes room for them.)
+net.another = () => void bootAgain(true);

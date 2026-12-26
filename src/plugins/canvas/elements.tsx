@@ -14,14 +14,14 @@ import type {
   ShapeElement,
   StickyElement,
   TextElement,
-} from './model';
-import { PREVIEW_MAX_SIDE, shortUrl } from './model';
+} from '../../../shared/canvas/model';
+import { PREVIEW_MAX_SIDE, shortUrl } from '../../../shared/canvas/model';
 import { imageUrl, previewUrl, thumbUrl } from './media';
 import { glideUntil, motionOn, popInIfFresh } from './motion';
 import { fontStyle, fontsVersion } from './fonts';
-import { arrowEnds, type Point } from './geometry';
+import { arrowEnds, type Point } from '../../../shared/canvas/geometry';
 import { useSignal } from '../../lib/signal';
-import { frameColors, ink, sticky, tint } from './palette';
+import { frameColors, ink, sticky, tint } from '../../../shared/canvas/palette';
 import { STICKY_FOLD, STICKY_LINE, STICKY_PAD, stickyFontSize } from './stickyText';
 
 export interface ViewProps {

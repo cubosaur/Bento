@@ -7,11 +7,13 @@
  *
  * Undo puts back only what is still as the agent left it. What the person changed since is theirs. */
 
+import type { CanvasElement } from '../shared/canvas/model';
+import { canvasSave, saveOf, thingsBack, type ThingsPart } from './canvasParts';
 import type { D1, D1Stmt } from './db';
 
 type Row = Record<string, unknown>;
 
-export type Kind = 'item' | 'event' | 'note' | 'tag' | 'routine';
+export type Kind = 'item' | 'event' | 'note' | 'tag' | 'routine' | 'board';
 
 /** One thing before and after. Null: not there. */
 export type Part =
@@ -26,6 +28,10 @@ export type Part =
   | { kind: 'week'; id: string; name: string; before: string; after: string }
   /** The tag or the participation of an event of a Google calendar. */
   | { kind: 'eventTag' | 'eventRole'; id: string; name: string; before: string | null; after: string | null }
+  /** Things on a canvas. */
+  | ThingsPart
+  /** A thing of the tray of Canvas: { kind, body, device }. */
+  | { kind: 'tray'; id: string; name: string; before: Row | null; after: Row | null }
   /** A tag that was deleted: what had it has the tag above it now. */
   | { kind: 'tagGone'; id: string; name: string; before: Row; had: Record<string, string[]> };
 
@@ -44,6 +50,7 @@ function pluginOf(p: Part): string {
   if (p.kind === 'event' || p.kind === 'eventTag' || p.kind === 'eventRole') return 'calendar';
   if (p.kind === 'note') return (p.after ?? p.before)?.kind === 'achievement' ? 'achievements' : 'meetings';
   if (p.kind === 'tag' || p.kind === 'tagGone') return 'tags';
+  if (p.kind === 'board' || p.kind === 'things' || p.kind === 'tray') return 'canvas';
   return p.kind === 'routine' || p.kind === 'mark' ? 'consistency' : 'notes';
 }
 
@@ -51,12 +58,13 @@ export interface Writer {
   /** Gives the id of the change, and what of it did not work. */
   write(parts: Part[], what: string[]): Promise<{ id: string; failed: string[] }>;
   list(most: number): Promise<Change[]>;
-  /** Null: there is no such change (no id: the last one that stands). `only`: an agent asks, and may
+  /** Null: there is no such change (no id: the last one that stands). A change that is not `undone`
+   *  then is about a canvas that is locked now. `only`: an agent asks, and may
    *  change something of these plugins alone. */
   undo(id?: string, only?: string[]): Promise<{ change: Change; left: string[] } | null>;
 }
 
-/** The notes of a week were changed while the agent thought: nothing was saved. */
+/** What the agent read was changed meanwhile: nothing was saved. */
 export class Moved extends Error {}
 /** More at once than can be kept for Undo: nothing was saved. */
 export class TooMuch extends Error {}
@@ -71,6 +79,8 @@ const TABLES: Record<Kind, { table: string; cols: Record<string, string> }> = {
   tag: { table: 'tags', cols: { name: 'name', parentId: 'parent_id', color: 'color', sort: 'sort' } },
   // (Without a mark for deleted: a routine that goes has a last day, `until`.)
   routine: { table: 'routines', cols: { name: 'name', cadence: 'cadence', times: 'times', sort: 'sort', first: 'first_day', until: 'until' } },
+  /** A canvas: its name, group and tag. What is on it: `things`. */
+  board: { table: 'canvases', cols: { name: 'name', groupId: 'group_id', tagId: 'tag_id' } },
 };
 const DEVICE = 'agent';
 /** How long what an agent changed is kept. */
@@ -86,6 +96,9 @@ const fieldOf = (field: string, v: unknown) => (field === 'skip' ? list(v) : (v 
 function changed(kind: Kind, from: Row | null, to: Row): string[] {
   return Object.keys(TABLES[kind].cols).filter((f) => f in to && (!from || !same(fieldOf(f, from[f]), fieldOf(f, to[f]))));
 }
+
+/** A change (`c`) of a canvas that is locked now: its words are not told, and not exported. */
+export const ON_LOCKED = `(c.plugins LIKE '%"canvas"%' AND EXISTS (SELECT 1 FROM json_each(c.parts) AS p JOIN canvases AS b ON b.id = json_extract(p.value, '$.id') WHERE b.locked = 1))`;
 
 export function writer(db: D1, call: Call, agent: string): Writer {
   /** When these fields were changed, for the devices that change them too (merge.ts). */
@@ -103,13 +116,21 @@ export function writer(db: D1, call: Call, agent: string): Writer {
     const back = kind === 'routine' ? '' : ', deleted_at = NULL';
     const values = fields.map((f) => toColumn(f, to[f]));
     const set = fields.map((f, i) => `${cols[f]} = ?${i + 3}`).join(', ');
+    // (When what is on a canvas changed last: a new one has that too.)
+    const [at, now1] = kind === 'board' ? ['created_at, updated_at, changed_at', '?1, ?1, ?1'] : ['created_at, updated_at', '?1, ?1'];
     const stmt = from
       ? db.prepare(`UPDATE ${table} SET ${set}, updated_at = ?1${back} WHERE id = ?2`).bind(now, id, ...values)
       : db
-          .prepare(`INSERT INTO ${table} (created_at, updated_at, id, ${fields.map((f) => cols[f]).join(', ')}) VALUES (?1, ?1, ?2, ${fields.map((_, i) => `?${i + 3}`).join(', ')}) ON CONFLICT (id) DO UPDATE SET ${set}, updated_at = ?1${back}`)
+          .prepare(`INSERT INTO ${table} (${at}, id, ${fields.map((f) => cols[f]).join(', ')}) VALUES (${now1}, ?2, ${fields.map((_, i) => `?${i + 3}`).join(', ')}) ON CONFLICT (id) DO UPDATE SET ${set}, updated_at = ?1${back}`)
           .bind(now, id, ...values);
-    return [stmt, edited(kind, id, fields, now)];
+    return kind === 'board' ? [stmt] : [stmt, edited(kind, id, fields, now)];
   }
+
+  /** A thing goes into the tray, or out of it. */
+  const tray = (id: string, to: Row | null, now: string): D1Stmt =>
+    to
+      ? db.prepare('INSERT INTO canvas_tray (id, kind, body, device, created_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET deleted_at = NULL').bind(id, to.kind, JSON.stringify(to.body), to.device ?? DEVICE, now)
+      : db.prepare('UPDATE canvas_tray SET deleted_at = ?1 WHERE id = ?2 AND deleted_at IS NULL').bind(now, id);
 
   /** The same as putItem does for a repeating task (`spread`). */
   const spread = (id: string, day: string, from: Row, to: Row, now: string): D1Stmt[] => [
@@ -145,8 +166,8 @@ export function writer(db: D1, call: Call, agent: string): Writer {
 
   async function write(parts: Part[], what: string[]): Promise<{ id: string; failed: string[] }> {
     // (A row of the database has at most 2 MB.)
-    const kept = JSON.stringify(parts.map((p) => (p.kind === 'week' ? { ...p, ...touched(p.before, p.after) } : p)));
-    if (kept.length > 1_500_000) throw new TooMuch();
+    const kept = JSON.stringify(parts.map((p) => (p.kind === 'week' ? { ...p, ...touched(p.before, p.after) } : p.kind === 'things' ? { ...p, save: undefined, rev: undefined } : p)));
+    if (kept.length > 1_500_000 || parts.some((p) => p.kind === 'things' && JSON.stringify(p.save!.set).length > 1_800_000)) throw new TooMuch();
     const now = new Date().toISOString();
     const id = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const stmts: D1Stmt[] = [];
@@ -156,6 +177,8 @@ export function writer(db: D1, call: Call, agent: string): Writer {
         stmts.push(...save(t.kind, t.id, t.before, t.after, now));
       } else if (p.kind === 'spread') stmts.push(...spread(p.id, p.day, p.before, p.after, now));
       else if (p.kind === 'mark') stmts.push(...mark(p.id, p.day, p.after, now));
+      else if (p.kind === 'things') stmts.push(...canvasSave(db, p.id, p.save!, now));
+      else if (p.kind === 'tray') stmts.push(tray(p.id, p.after, now));
     }
     // (The notes of a week have a number of their save: another device may be ahead.)
     const savedWeeks: Extract<Part, { kind: 'week' }>[] = [];
@@ -163,6 +186,14 @@ export function writer(db: D1, call: Call, agent: string): Writer {
       if (p.kind !== 'week') continue;
       if (await saveWeek(p.id, p.before, p.after)) savedWeeks.push(p);
       else {
+        for (const s of savedWeeks) await saveWeek(s.id, s.after, s.before);
+        throw new Moved();
+      }
+    }
+    // (A canvas that was changed or locked since the agent read it: not over that.)
+    for (const p of parts) {
+      if (p.kind !== 'things' || p.rev === undefined) continue;
+      if (!(await db.prepare('UPDATE canvases SET rev = rev + 1 WHERE id = ?1 AND rev = ?2 AND locked = 0 AND deleted_at IS NULL RETURNING id').bind(p.id, p.rev).first())) {
         for (const s of savedWeeks) await saveWeek(s.id, s.after, s.before);
         throw new Moved();
       }
@@ -189,11 +220,11 @@ export function writer(db: D1, call: Call, agent: string): Writer {
 
   // ---------- the list, and Undo ----------
 
-  interface Kept { id: string; at: string; agent: string; what: string; plugins: string; parts: string; undone_at: string | null }
-  const out = (r: Kept): Change => ({ id: r.id, at: r.at, agent: r.agent, what: r.what, plugins: JSON.parse(r.plugins) as string[], undone: !!r.undone_at });
+  interface Kept { id: string; at: string; agent: string; what: string; plugins: string; parts: string; undone_at: string | null; shut?: number }
+  const out = (r: Kept): Change => ({ id: r.id, at: r.at, agent: r.agent, what: r.shut ? 'Something on a canvas that is locked now' : r.what, plugins: JSON.parse(r.plugins) as string[], undone: !!r.undone_at });
 
   async function changes(most: number): Promise<Change[]> {
-    return (await db.prepare("SELECT id, at, agent, what, plugins, '' AS parts, undone_at FROM agent_changes ORDER BY at DESC LIMIT ?").bind(most).all<Kept>()).results.map(out);
+    return (await db.prepare(`SELECT id, at, agent, what, plugins, '' AS parts, undone_at, ${ON_LOCKED} AS shut FROM agent_changes AS c ORDER BY at DESC LIMIT ?`).bind(most).all<Kept>()).results.map(out);
   }
 
   /** These things as they are now; the ones that are not there (or deleted) are missing. */
@@ -209,9 +240,11 @@ export function writer(db: D1, call: Call, agent: string): Writer {
       id = (await changes(200)).find((c) => (id ? c.id === id : !c.undone) && may(c))?.id;
       if (!id) return null;
     }
-    const row = await db.prepare('SELECT * FROM agent_changes WHERE id = ?').bind(id).first<Kept>();
+    const row = await db.prepare(`SELECT c.*, ${ON_LOCKED} AS shut FROM agent_changes AS c WHERE id = ?`).bind(id).first<Kept>();
     if (!row) return null;
     if (row.undone_at) return { change: out(row), left: [] };
+    // What was done to a canvas that was locked since stays as it is: it is behind the PIN.
+    if (row.shut) return { change: out(row), left: ['a canvas that is locked'] };
     const parts = (JSON.parse(row.parts) as Part[]).reverse();
     const now = new Date().toISOString();
     const left: string[] = [];
@@ -236,6 +269,11 @@ export function writer(db: D1, call: Call, agent: string): Writer {
     const mine = new Set(parts.filter((p) => p.kind === 'item').map((p) => p.id));
     const kids = mine.size ? (await db.prepare('SELECT id, parent_id FROM items WHERE deleted_at IS NULL AND parent_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...mine])).all<{ id: string; parent_id: string }>()).results : [];
     const holds = new Set(kids.filter((k) => !mine.has(k.id)).map((k) => k.parent_id));
+    // A canvas the agent made stays while something is on it that this Undo does not take.
+    for (const p of parts) {
+      if (p.kind !== 'board' || p.before || parts.some((x) => x.kind === 'things' && x.id === p.id)) continue;
+      if (await db.prepare('SELECT 1 FROM canvas_items WHERE canvas_id = ? AND deleted = 0 LIMIT 1').bind(p.id).first()) holds.add(p.id);
+    }
     for (const p of parts) {
       if (p.kind in TABLES) {
         const t = p as Extract<Part, { kind: Kind }>;
@@ -270,7 +308,17 @@ export function writer(db: D1, call: Call, agent: string): Writer {
         const is = (await db.prepare('SELECT state FROM routine_marks WHERE routine_id = ?1 AND day = ?2').bind(p.id, p.day).first<{ state: number }>())?.state ?? 0;
         if (is === p.after) stmts.push(...mark(p.id, p.day, p.before, now));
         else left.push(p.name);
-      } else if (p.kind === 'week') {
+      } else if (p.kind === 'things') {
+        const rows = (await db.prepare('SELECT body FROM canvas_items WHERE canvas_id = ? AND deleted = 0').bind(p.id).all<{ body: string }>()).results;
+        const was = new Map(rows.map((r) => JSON.parse(r.body) as CanvasElement).map((el) => [el.id, el]));
+        const back = thingsBack(p, was);
+        if (back.left) left.push(p.name);
+        const way = saveOf(was, back.now);
+        if (way.set.length || way.del.length) stmts.push(...canvasSave(db, p.id, way, now));
+        // (A canvas the agent made stays while something of the person is on it.)
+        if (back.now.size) holds.add(p.id);
+      } else if (p.kind === 'tray') stmts.push(tray(p.id, p.before, now));
+      else if (p.kind === 'week') {
         const page = await db.prepare('SELECT body FROM week_pages WHERE week = ?').bind(p.id).first<{ body: string }>();
         const is = page?.body ?? '';
         const back = cardsBack(p.before, p.after, is);

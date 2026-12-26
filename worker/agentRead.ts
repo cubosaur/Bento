@@ -5,11 +5,16 @@
  * the agent needs it for its next question. */
 
 import { addDays, daysBetween, fmtTime, fromIso, mondayOf, monthName, weekLabel, weekNumber } from '../shared/dates';
+import { asRead } from '../shared/canvas/place';
 import { eventsOn } from '../shared/events';
 import { hm, km, one, READINGS, words, type Reading } from '../shared/fitness';
+import { clockOf } from '../shared/ical';
 import { toMarkdown } from '../shared/noteText';
 import { doneIn, marksOf, periodOf, summary, type Data, type Routine } from '../shared/routines';
 import { boot, dayArg, eventsOf, get, isDay, line, many, meant, say, sayDay, span, tagArg, tagged, tagsOf, ROLES, type Bento, type Event, type Found, type Item, type Note, type Tag, type Tree } from './agentKit';
+import type { CanvasElement } from '../shared/canvas/model';
+import { bounds } from '../shared/canvas/geometry';
+import { viewOf } from './canvasView';
 import type { Activity, Curves, Parts } from './garmin';
 import { type Content, type Tool, ToolError } from './mcp';
 
@@ -17,7 +22,7 @@ import { type Content, type Tool, ToolError } from './mcp';
 
 interface Board { id: string; name: string; groupId: string | null; tagId: string | null; locked: boolean; changedAt: string }
 interface Canvases { boards: Board[]; groups: { id: string; name: string }[]; tray: { id: string; kind: string; asset?: string; w?: number; h?: number; text?: string; url?: string; title?: string }[] }
-/** What the tools need of a thing on a canvas (src/plugins/canvas/model.ts). */
+/** What the tools need of a thing on a canvas (shared/canvas/model.ts). */
 interface Thing {
   id: string;
   type: string;
@@ -140,17 +145,6 @@ async function thingsOf(bento: Bento, board: Board): Promise<Thing[]> {
   return ((await res.json()) as { items: Thing[] }).items;
 }
 
-/** As one reads: row by row. What begins in the upper half of the first one of a row is in it. */
-function asRead(list: Thing[]): Thing[] {
-  const rows: Thing[][] = [];
-  for (const t of [...list].sort((a, b) => a.y - b.y)) {
-    const row = rows.at(-1);
-    if (row && t.y < row[0].y + row[0].h / 2) row.push(t);
-    else rows.push([t]);
-  }
-  return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
-}
-
 /** The things of a canvas by the frames that hold them. */
 interface Layout {
   things: Thing[];
@@ -214,7 +208,8 @@ const pictureAbout = (i: Thing) =>
   ].filter(Boolean).join(', ');
 
 /** What the things of a list say, as rows. */
-function rowsOf(l: Layout, list: Thing[], pictures = true): string[] {
+function rowsOf(l: Layout, list: Thing[], pictures = true, places = false): string[] {
+  const n = (v: number) => Math.round(v);
   /** A text on one line; a new line in it is " / ". */
   const text = (t: Thing) => `"${line((t.text ?? '').trim().replace(/\s*\n\s*/g, ' / '), 1000)}"`;
   const row = (t: Thing): string | null => {
@@ -229,7 +224,7 @@ function rowsOf(l: Layout, list: Thing[], pictures = true): string[] {
   return [
     ...asRead(list).flatMap((t) => {
       const r = row(t);
-      return r ? [`- ${r}${l.group(t) ? ` [group ${l.group(t)}]` : ''}${l.loose(t) ? ' [lies on the frame, would not move with it]' : ''}`] : [];
+      return r ? [`- ${r}${l.group(t) ? ` [group ${l.group(t)}]` : ''}${l.loose(t) ? ' [lies on the frame, would not move with it]' : ''}${places ? ` [at ${n(t.x)}, ${n(t.y)}, ${n(t.w)} × ${n(t.h)}]` : ''}`] : [];
     }),
     ...(pens ? [`- ${many(pens, 'line')} drawn by hand (not readable as text)`] : []),
   ];
@@ -432,7 +427,7 @@ const canvas: Make = (bento) =>
         'read_canvas',
         'A canvas',
         'What is on a canvas, as an outline: its frames and what is in them, notes, texts, links, pictures and arrows. Use read_pictures to see the pictures.',
-        { canvas: { type: 'string', description: 'Its name.' }, frame: { type: 'string', description: 'Only this frame, by its name, with the frames inside of it.' } },
+        { canvas: { type: 'string', description: 'Its name.' }, frame: { type: 'string', description: 'Only this frame, by its name, with the frames inside of it.' }, places: { type: 'boolean', description: 'true: also where each thing is and how large (x, y, width × height in px of the canvas).' } },
         ['canvas'],
         async (args) => {
           const { boards, groups } = await get<Canvases>(bento, '/api/canvas');
@@ -444,17 +439,18 @@ const canvas: Make = (bento) =>
           const head = (f: Thing) => {
             const own = l.inside(f);
             const [n, k] = [own.filter((t) => t.type === 'image').length, own.filter((t) => t.type === 'frame').length];
-            const rest = own.length - n - k;
+            // (Arrows have a part of their own below.)
+            const rest = own.length - n - k - own.filter((t) => t.type === 'arrow').length;
             const up = l.of(f);
-            return `${frameName(f)}${up ? `, inside the frame ${frameName(up)}` : ''}: ${own.length ? [many(n, 'picture'), k && many(k, 'frame'), rest && many(rest, 'other thing')].filter(Boolean).join(', ') : 'empty'}`;
+            return `${frameName(f)}${args.places === true ? ` [at ${Math.round(f.x)}, ${Math.round(f.y)}, ${Math.round(f.w)} × ${Math.round(f.h)}]` : ''}${up ? `, inside the frame ${frameName(up)}` : ''}: ${own.length ? [many(n, 'picture'), k && many(k, 'frame'), rest && many(rest, 'other thing')].filter(Boolean).join(', ') : 'empty'}`;
           };
           const count = (list: Thing[]) => many(list.filter((t) => t.type === 'image').length, 'picture');
           const free = l.things.filter((t) => t.type !== 'frame' && !l.of(t));
           const top = [`# ${boardRow(board, groups, tree).slice(2)}`, ...(l.frames.length ? [`${many(l.frames.length, 'frame')}, ${count(l.things)}${free.length ? ` (${count(free)} outside of the frames)` : ''}.`] : [])];
           const out = [...top, 'In the order one reads: from the top, and in a row from the left.'];
-          for (const f of shown) out.push('', `## Frame ${head(f)}`, ...rowsOf(l, l.inside(f).filter((t) => t.type !== 'frame')));
+          for (const f of shown) out.push('', `## Frame ${head(f)}`, ...rowsOf(l, l.inside(f).filter((t) => t.type !== 'frame'), true, args.places === true));
           if (!only) {
-            const rows = rowsOf(l, free);
+            const rows = rowsOf(l, free, true, args.places === true);
             if (rows.length) out.push('', l.frames.length ? '## Outside of the frames' : '## On it', ...rows);
           }
           const called = (id?: string) => {
@@ -471,6 +467,72 @@ const canvas: Make = (bento) =>
         },
       )
     : null;
+
+const view: Make = (bento) => {
+  const { camera } = bento;
+  if (!camera || !bento.may('canvas')) return null;
+  return tool(
+    'read_canvas_view',
+    'See a canvas',
+    'Shows you a canvas, or a part of it, as the person sees it: sketches, colours, what stands where. Look at it before you move things and after. Takes a few seconds.',
+    {
+      canvas: { type: 'string', description: 'Its name.' },
+      frame: { type: 'string', description: 'Only this frame, by its name.' },
+      around: { type: 'string', description: 'Only this thing and what is near it: its text, or the id of a picture.' },
+      numbers: { type: 'boolean', description: 'true: a number on each picture, and the answer says which is which: to sort or move them.' },
+    },
+    ['canvas'],
+    async (args) => {
+      const { boards } = await get<Canvases>(bento, '/api/canvas');
+      const board = boardArg(boards, args.canvas);
+      const things = await thingsOf(bento, board);
+      if (!things.length) return say([`The canvas "${line(board.name, 120)}" is empty.`]);
+      const l = layoutOf(things);
+      if (args.frame !== undefined && args.around !== undefined) throw new ToolError('Either a "frame" or "around" a thing.');
+      const frame = args.frame === undefined ? null : frameArg(l, args.frame, board);
+      let area = frame && { x: frame.x, y: frame.y, w: frame.w, h: frame.h };
+      let mark: string | undefined;
+      let where = frame ? `The frame ${frameName(frame)} on the canvas "${line(board.name, 120)}"` : `The canvas "${line(board.name, 120)}"`;
+      if (args.around !== undefined) {
+        const said = String(args.around).trim();
+        const name = (t: Thing) => t.text ?? t.name ?? t.title ?? '';
+        const hit = things.filter((t) => t.id === said);
+        if (!hit.length) hit.push(...meant(things.filter((t) => name(t).trim()), said, name));
+        if (hit.length !== 1) throw new ToolError(`${hit.length ? 'More than one thing fits' : 'There is nothing called'} "${line(said, 100)}" on this canvas${hit.length ? `: ${hit.slice(0, 8).map((t) => `"${line(name(t), 60)}", id ${t.id}`).join('; ')}. Give the id of one` : ''}.`);
+        mark = hit[0].id;
+        const b = bounds(hit[0] as unknown as CanvasElement);
+        const room = Math.max(b.w, b.h) * 0.7;
+        area = { x: b.x - room, y: b.y - room, w: b.w + 2 * room, h: b.h + 2 * room };
+        where = `Around (with a line about it) "${line(name(hit[0]) || hit[0].id, 80)}" on the canvas "${line(board.name, 120)}"`;
+      }
+      const numbers: Record<string, number> = {};
+      const legend: string[] = [];
+      if (args.numbers === true) {
+        let n = 0;
+        const inside = (t: Thing) => !area || (t.x + t.w > area.x && t.x < area.x + area.w && t.y + t.h > area.y && t.y < area.y + area.h);
+        for (const f of [...l.frames, undefined]) {
+          const list = asRead(things.filter((x) => x.type === 'image' && l.of(x) === f && inside(x)));
+          for (const t of list) numbers[t.id] = ++n;
+          if (list.length) legend.push('', `Pictures ${f ? `in the frame ${frameName(f)}` : 'in no frame'}, by their number:`, ...list.map((t) => `${numbers[t.id]}: ${t.id}`));
+        }
+      }
+      const got = await viewOf(camera, things as unknown as CanvasElement[], area, numbers, mark, bento.light, async (asset, small) => {
+        for (const end of small ? ['-s', '-m', ''] : ['-m', '']) {
+          const res = await bento.ask(`/api/media/${asset}${end}`);
+          if (!res.ok) continue;
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          return bytes.length > 2_000_000 ? null : `data:${res.headers.get('Content-Type') ?? 'image/webp'};base64,${base64(bytes)}`;
+        }
+        return null;
+      });
+      const per = got.per >= 1.05 ? ` 1 px here is ${got.per >= 10 ? Math.round(got.per) : got.per.toFixed(1)} px of the canvas${area ? '.' : ': for small things ask for a "frame" or "around" a thing.'}` : '';
+      return [
+        { type: 'text', text: [`${where}, as it is now.${per}${got.missing ? ` ${many(got.missing, 'picture')} could not be shown.` : ''}`, ...legend].join('\n') },
+        { type: 'image', data: base64(got.bytes), mimeType: got.type },
+      ];
+    },
+  );
+};
 
 const pictures: Make = (bento) => {
   if (!bento.may('canvas')) return null;
@@ -680,7 +742,12 @@ const changes: Make = (bento) =>
     ? null
     : tool('read_changes', 'Changes by agents', 'What agents changed in Bento, the last first, with the id that undo_changes takes.', {}, [], async () => {
         const list = (await bento.writer.list(60)).filter((c) => c.plugins.every((p) => bento.may(p))).slice(0, 20);
-        return say(list.length ? list.flatMap((c) => [`## ${c.id}, ${c.at.slice(0, 16).replace('T', ' ')} UTC, ${line(c.agent, 60)}${c.undone ? ' (undone)' : ''}`, c.what, '']) : ['Agents changed nothing yet.']);
+        const clock = bento.zone ? clockOf(bento.zone) : null;
+        const when = (at: string) => {
+          const t = clock?.(new Date(at));
+          return t ? `${t.day} ${fmtTime(t.min)}` : `${at.slice(0, 16).replace('T', ' ')} UTC`;
+        };
+        return say(list.length ? list.flatMap((c) => [`## ${c.id}, ${when(c.at)}, ${line(c.agent, 60)}${c.undone ? ' (undone)' : ''}`, c.what, '']) : ['Agents changed nothing yet.']);
       });
 
-export const readTools = (bento: Bento): Tool[] => [overview, week, search, events, notes, canvas, pictures, routines, fitness, changes].map((make) => make(bento)).filter((t): t is Tool => !!t);
+export const readTools = (bento: Bento): Tool[] => [overview, week, search, events, notes, canvas, view, pictures, routines, fitness, changes].map((make) => make(bento)).filter((t): t is Tool => !!t);

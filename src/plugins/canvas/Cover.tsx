@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { readCover } from './coverData';
+import { readCover } from '../../../shared/canvas/coverData';
 import { ElementView } from './elements';
 
 /** Room around what is on it, in px of the card. */

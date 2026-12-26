@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { Session } from './doc';
 import type { Editor } from './editor';
-import type { Camera } from './geometry';
+import type { Camera } from '../../../shared/canvas/geometry';
 
 /** Draws again when anything on the canvas changed. */
 export function useStoreVersion(session: Session): number {

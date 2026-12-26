@@ -1,17 +1,17 @@
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CanvasElement } from './model';
+import type { CanvasElement } from '../../../shared/canvas/model';
 import { backgroundLayer, DotLayer } from './background';
 import { rotateCursor } from './cursors';
 import { ERASER_RADIUS, ERASER_TRAIL_MS, type Editor } from './editor';
 import { ElementView, penPath } from './elements';
 import { fontsVersion } from './fonts';
-import { bounds, contains, intersects, union, viewRect, type Rect } from './geometry';
+import { bounds, contains, intersects, union, viewRect, type Rect } from '../../../shared/canvas/geometry';
 import { theme } from '../../lib/look';
 import { useSignal } from '../../lib/signal';
 import type { Session } from './doc';
 import { useStoreVersion } from './hooks';
 import { Overlay } from './Overlay';
-import { frameColors, ink } from './palette';
+import { frameColors, ink } from '../../../shared/canvas/palette';
 import { prefs } from './prefs';
 import { TextEditor } from './TextEditor';
 

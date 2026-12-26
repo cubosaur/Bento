@@ -18,6 +18,7 @@ import { deflateSync } from 'node:zlib';
 import { generateNKeysBetween } from 'fractional-indexing';
 import { createServer } from 'vite';
 import { getPlatformProxy } from 'wrangler';
+import { BROWSER, camera } from './camera.mjs';
 import { demo, isoOf, PICTURE_SIZE, PICTURES } from './demo-data.mjs';
 
 const args = process.argv.slice(2);
@@ -33,8 +34,12 @@ const WRANGLER = 'node_modules/wrangler/bin/wrangler.js';
 if (!has('--keep') || !existsSync(STATE)) await fill();
 if (!has('--fill')) {
   // (An address where nothing answers stands in for Garmin. Agents ask at /mcp: worker/agents.ts; not in the pictures, since most have no door for them.)
-  const dev = spawn(process.execPath, [WRANGLER, 'dev', '--persist-to', STATE, '--port', port, '--var', 'DEV_ACCESS_BYPASS:local-only', '--var', 'GARMIN_HOST:http://127.0.0.1:9', ...(has('--day') ? [] : ['--var', 'AGENTS_HOST:here'])], { stdio: 'inherit' });
-  dev.on('exit', (code) => process.exit(code ?? 0));
+  const eye = !has('--day') && BROWSER ? await camera() : null;
+  const dev = spawn(process.execPath, [WRANGLER, 'dev', '--persist-to', STATE, '--port', port, '--var', 'DEV_ACCESS_BYPASS:local-only', '--var', 'GARMIN_HOST:http://127.0.0.1:9', ...(has('--day') ? [] : ['--var', 'AGENTS_HOST:here', '--var', 'UPLOAD_HOST:here', ...(eye ? ['--var', `CAMERA_HOST:http://127.0.0.1:${eye.port}`] : [])])], { stdio: 'inherit' });
+  dev.on('exit', async (code) => {
+    await eye?.stop();
+    process.exit(code ?? 0);
+  });
 }
 
 async function fill() {
@@ -60,7 +65,7 @@ async function fill() {
   // The card and the words of a canvas are made by the code of the page.
   const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
   try {
-    const { coverOf, wordsOf } = await vite.ssrLoadModule('/src/plugins/canvas/coverData.ts');
+    const { coverOf, wordsOf } = await vite.ssrLoadModule('/shared/canvas/coverData.ts');
     const d = demo(DAY, MINUTE, (n) => generateNKeysBetween(null, null, n));
     const now = has('--day') ? `${DAY}T10:00:00.000Z` : new Date().toISOString();
     const stamp = (day) => `${day}T09:00:00.000Z`;

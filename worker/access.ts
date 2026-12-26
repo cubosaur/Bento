@@ -11,7 +11,7 @@
  *
  * Checked in order: header present and three base64url parts; alg RS256 with a
  * kid; kid in the team's JWKS; RS256 signature; iss; aud; exp / nbf; optionally
- * the email against ACCESS_ALLOWED_EMAILS. The signature is verified before any
+ * the email against the ones this server knows (people.ts). The signature is verified before any
  * claim is read. The CF_Authorization cookie is deliberately not accepted.
  */
 
@@ -184,7 +184,7 @@ export function createVerifier(options: VerifierOptions): Verifier {
       const email = String(claims.email || '')
         .trim()
         .toLowerCase();
-      if (!email || !allowed.includes(email)) throw new AccessError(`${email || 'that identity'} is not on ACCESS_ALLOWED_EMAILS`);
+      if (!email || !allowed.includes(email)) throw new AccessError(`${email || 'that identity'} is not on the list of this server`);
     }
     return claims;
   }

@@ -16,12 +16,13 @@ import { changeTools } from './agentChange';
 import type { Bento, Found } from './agentKit';
 import { readTools } from './agentRead';
 import type { Writer } from './agentWrite';
+import type { Camera } from './canvasView';
 import type { Talk } from './mcp';
 
 /** The plugins an agent can see something of (src/lib/agents.ts shows them in Settings). */
 export const SEEN = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'canvas', 'consistency', 'fitness'];
 /** The ones it can change something of. */
-export const CHANGED = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'consistency'];
+export const CHANGED = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'canvas', 'consistency'];
 
 const INSTRUCTIONS = `Bento is the person's private week planner: tasks by day, a calendar, notes, tags, and canvases (open spaces with pictures, notes and sketches).
 
@@ -33,7 +34,7 @@ const INSTRUCTIONS = `Bento is the person's private week planner: tasks by day, 
 
 const CHANGING = `
 - Change only what the person asked for. Put what belongs together into one call: it is saved together, and undo_changes takes it back together.
-- Name things as they are written there: a task by its text and its day, a tag by its path. Read them first when you are not sure.
+- Name things as they are written there: a task by its text and its day, a tag by its path, a thing on a canvas by its text, a picture by its id. Read them first when you are not sure.
 - A new task or event gets the tag that things of its name had: give a tag only when the person names one.`;
 const READING = `
 - These tools only read: the person has not let agents change things (Bento, Settings, Agents).`;
@@ -46,6 +47,8 @@ export interface Opened {
   ask: Bento['ask'];
   search: (text: string, kinds: Found['kind'][], from: string, to: string) => Promise<Found[]>;
   writer: Writer;
+  camera?: Camera;
+  upload?: Bento['upload'];
 }
 
 /** While the person has not let agents in. (An answer and no error: the agent can say what to do.) */
@@ -54,13 +57,20 @@ const SHUT = 'Bento is connected, but the person does not let agents read it. No
 /** The plugins in a setting that is a list. */
 const named = (prefs: Opened['prefs'], name: string): string[] => (Array.isArray(prefs[name]?.v) ? (prefs[name].v as unknown[]).map(String) : []);
 
-export function agentTalk({ version, off, prefs, ask, search, writer }: Opened): Talk {
-  if (prefs['agents.on']?.v !== true) return { version, instructions: SHUT, tools: [] };
+/** Bento as an agent has it; null: the person has not let agents in. */
+export function openTo({ off, prefs, ask, search, writer, camera, upload }: Opened): Bento | null {
+  if (prefs['agents.on']?.v !== true) return null;
   const away = new Set([...off, ...named(prefs, 'agents.hidden')]);
   const only = named(prefs, 'agents.readonly');
   const changes = prefs['agents.change']?.v === true ? CHANGED.filter((p) => !away.has(p) && !only.includes(p)) : [];
   const zone = typeof prefs['agents.zone']?.v === 'string' ? (prefs['agents.zone'].v as string) : null;
   const clock = (zone && clockOf(zone)) || deviceClock;
-  const bento: Bento = { ask, search, zone, today: clock(new Date()).day, may: (plugin) => SEEN.includes(plugin) && !away.has(plugin), changes, writer };
-  return { version, instructions: INSTRUCTIONS + (changes.length ? CHANGING : READING), tools: [...readTools(bento), ...changeTools(bento)] };
+  return { ask, search, zone, today: clock(new Date()).day, may: (plugin) => SEEN.includes(plugin) && !away.has(plugin), changes, writer, camera, upload, light: prefs['look.theme']?.v === 'light' };
+}
+
+export function agentTalk(opened: Opened): Talk {
+  const { version } = opened;
+  const bento = openTo(opened);
+  if (!bento) return { version, instructions: SHUT, tools: [] };
+  return { version, instructions: INSTRUCTIONS + (bento.changes.length ? CHANGING : READING), tools: [...readTools(bento), ...changeTools(bento)] };
 }

@@ -3,7 +3,7 @@ import { queue } from '../../lib/outbox';
 import { busy, holdSave } from '../../lib/saver';
 import { addElements, imageElement, topKeys } from './actions';
 import type { Session } from './doc';
-import type { Point } from './geometry';
+import type { Point } from '../../../shared/canvas/geometry';
 import type { Prepared, PrepareRequest, PrepareResult } from './imageWorker';
 import { localPreviews, previewOn } from './media';
 import { markFresh } from './motion';

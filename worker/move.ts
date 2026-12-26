@@ -34,6 +34,7 @@ export const TABLES: Record<string, number> = {
   canvas_tray: 200,
   edits: 400,
   agent_changes: 40,
+  // (Not agent_uploads: addresses of one server, good for minutes.)
 };
 /** What belongs to one server alone. */
 const NOT = new Set(['home', 'seal', 'last_backup']);
