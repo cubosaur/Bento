@@ -9,7 +9,7 @@ import { eventsOn } from '../shared/events';
 import { hm, km, one, READINGS, words, type Reading } from '../shared/fitness';
 import { toMarkdown } from '../shared/noteText';
 import { doneIn, marksOf, periodOf, summary, type Data, type Routine } from '../shared/routines';
-import { boot, dayArg, eventsOf, get, isDay, line, many, say, sayDay, span, tagArg, tagged, tagsOf, ROLES, type Bento, type Event, type Found, type Item, type Note, type Tag, type Tree } from './agentKit';
+import { boot, dayArg, eventsOf, get, isDay, line, many, meant, say, sayDay, span, tagArg, tagged, tagsOf, ROLES, type Bento, type Event, type Found, type Item, type Note, type Tag, type Tree } from './agentKit';
 import type { Activity, Curves, Parts } from './garmin';
 import { type Content, type Tool, ToolError } from './mcp';
 
@@ -26,6 +26,7 @@ interface Thing {
   w: number;
   h: number;
   frame?: string;
+  group?: string;
   name?: string;
   text?: string;
   size?: number;
@@ -122,12 +123,12 @@ function cardsOf(body: string): Card[] {
 
 // ---------- canvases ----------
 
-/** The canvas an agent means: its name, or a part of it that only one has. */
+/** The canvas an agent means. */
 function boardArg(boards: Board[], said: unknown): Board {
-  if (typeof said !== 'string') throw new ToolError('Give the name of a canvas.');
-  const low = said.trim().toLowerCase();
-  const hit = [(b: Board) => b.id === said, (b: Board) => b.name.trim().toLowerCase() === low, (b: Board) => b.name.toLowerCase().includes(low)].map((f) => boards.filter(f)).find((l) => l.length) ?? [];
-  if (low && hit.length === 1) return hit[0];
+  if (typeof said !== 'string' || !said.trim()) throw new ToolError('Give the name of a canvas.');
+  const hit = boards.filter((b) => b.id === said.trim());
+  if (!hit.length) hit.push(...meant(boards, said, (b) => b.name));
+  if (hit.length === 1) return hit[0];
   const names = (hit.length ? hit : boards).slice(0, 40).map((b) => `"${line(b.name, 120)}"${hit.length ? ` (id ${b.id}, changed ${b.changedAt.slice(0, 10)})` : ''}`);
   throw new ToolError(hit.length ? `More than one canvas fits "${line(said, 100)}": ${names.join(', ')}. Give the id of one.` : names.length ? `There is no canvas "${line(said, 100)}". There are: ${names.join(', ')}.` : 'There are no canvases yet.');
 }
@@ -150,6 +151,59 @@ function asRead(list: Thing[]): Thing[] {
   return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
 }
 
+/** The things of a canvas by the frames that hold them. */
+interface Layout {
+  things: Thing[];
+  /** The frames as one reads. */
+  frames: Thing[];
+  /** The frame a thing is in: the one that holds it, else the smallest one it lies on (a thing that
+   *  was locked when the frame was drawn is not held by it). Of a frame: the larger one around it. */
+  of(t: Thing): Thing | undefined;
+  /** What is in a frame; `deep`: also in the frames inside of it. */
+  inside(f: Thing, deep?: boolean): Thing[];
+  /** It only lies on its frame: it would not move with it. */
+  loose(t: Thing): boolean;
+  /** Things that the person grouped have the same letter. */
+  group(t: Thing): string | undefined;
+}
+
+function layoutOf(things: Thing[]): Layout {
+  const frames = asRead(things.filter((t) => t.type === 'frame'));
+  const byId = new Map(frames.map((f) => [f.id, f]));
+  const size = (t: Thing) => t.w * t.h;
+  const bySize = [...frames].sort((a, b) => size(a) - size(b));
+  const lies = (t: Thing, f: Thing) => {
+    const [x, y] = [t.x + t.w / 2, t.y + t.h / 2];
+    return x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h;
+  };
+  const around = new Map<string, Thing | undefined>();
+  for (const t of things) around.set(t.id, t.type === 'frame' ? bySize.find((f) => size(f) > size(t) && lies(t, f)) : ((t.frame && byId.get(t.frame)) || bySize.find((f) => lies(t, f))));
+  const count = new Map<string, number>();
+  for (const t of things) if (t.group) count.set(t.group, (count.get(t.group) ?? 0) + 1);
+  const letters = new Map<string, string>();
+  for (const t of asRead(things)) if (t.group && count.get(t.group)! > 1 && !letters.has(t.group)) letters.set(t.group, letters.size < 26 ? String.fromCharCode(65 + letters.size) : String(letters.size + 1));
+  const of = (t: Thing) => around.get(t.id);
+  const inside = (f: Thing, deep = false): Thing[] =>
+    things.filter((t) => {
+      for (let at = of(t), n = 0; at && n < 64; at = deep ? of(at) : undefined, n++) if (at.id === f.id) return true;
+      return false;
+    });
+  return { things, frames, of, inside, loose: (t) => !!of(t) && t.type !== 'frame' && of(t)!.id !== t.frame, group: (t) => (t.group ? letters.get(t.group) : undefined) };
+}
+
+const frameName = (f: Thing) => (f.name?.trim() ? `"${line(f.name, 120)}"` : `without a name (id ${f.id})`);
+
+/** The frame an agent means, on a canvas. */
+function frameArg(l: Layout, said: unknown, board: Board): Thing {
+  if (typeof said !== 'string' || !said.trim()) throw new ToolError('"frame" is the name of a frame.');
+  const hit = l.frames.filter((f) => f.id === said.trim());
+  if (!hit.length) hit.push(...meant(l.frames, said, (f) => f.name ?? ''));
+  if (hit.length === 1) return hit[0];
+  const n = (f: Thing) => many(l.inside(f, true).filter((t) => t.type === 'image').length, 'picture');
+  if (hit.length) throw new ToolError(`More than one frame on "${line(board.name, 120)}" fits "${line(said, 100)}": ${hit.slice(0, 20).map((f) => `${frameName(f)} with ${n(f)}, id ${f.id}`).join('; ')}. Give the id of one.`);
+  throw new ToolError(l.frames.length ? `There is no frame "${line(said, 100)}" on "${line(board.name, 120)}". There are: ${l.frames.slice(0, 60).map((f) => `${frameName(f)} (${n(f)})`).join(', ')}.` : `The canvas "${line(board.name, 120)}" has no frames.`);
+}
+
 const pictureAbout = (i: Thing) =>
   [
     `${i.nw} × ${i.nh} px`,
@@ -159,9 +213,35 @@ const pictureAbout = (i: Thing) =>
     i.gray && 'grey on the canvas',
   ].filter(Boolean).join(', ');
 
+/** What the things of a list say, as rows. */
+function rowsOf(l: Layout, list: Thing[], pictures = true): string[] {
+  /** A text on one line; a new line in it is " / ". */
+  const text = (t: Thing) => `"${line((t.text ?? '').trim().replace(/\s*\n\s*/g, ' / '), 1000)}"`;
+  const row = (t: Thing): string | null => {
+    if (t.type === 'sticky') return `note (${t.color}): ${text(t)}`;
+    if (t.type === 'text') return `${(t.size ?? 0) >= 36 ? 'heading' : 'text'}: ${text(t)}`;
+    if (t.type === 'shape') return `${t.kind === 'ellipse' ? 'ellipse' : 'box'} (${t.color})${t.text?.trim() ? `: ${text(t)}` : ''}`;
+    if (t.type === 'link') return `link: ${line(t.title) || 'no title'} <${line(t.url, 2000)}>`;
+    if (t.type === 'image') return pictures ? `picture ${t.id} (${pictureAbout(t)})` : null;
+    return null;
+  };
+  const pens = list.filter((t) => t.type === 'pen').length;
+  return [
+    ...asRead(list).flatMap((t) => {
+      const r = row(t);
+      return r ? [`- ${r}${l.group(t) ? ` [group ${l.group(t)}]` : ''}${l.loose(t) ? ' [lies on the frame, would not move with it]' : ''}`] : [];
+    }),
+    ...(pens ? [`- ${many(pens, 'line')} drawn by hand (not readable as text)`] : []),
+  ];
+}
+
 /** How many pictures one answer has: a picture costs an agent about as much as a page of text. */
-const SIZES = { small: { end: '-s', most: 12 }, normal: { end: '-m', most: 4 }, full: { end: '', most: 1 } } as const;
+const SIZES = { small: { end: '-s', most: 20 }, normal: { end: '-m', most: 8 }, full: { end: '', most: 1 } } as const;
 type Size = keyof typeof SIZES;
+/** The most of one answer in bytes: more than a few MB is no answer any more. */
+const MOST_BYTES = 4_000_000;
+/** A canvas whose outline is longer than this is told by its frames first (in letters). */
+const LONG = 60_000;
 
 // ---------- the tools ----------
 
@@ -348,43 +428,48 @@ const search: Make = (bento) => {
 
 const canvas: Make = (bento) =>
   bento.may('canvas')
-    ? tool('read_canvas', 'A canvas', 'What is on a canvas, as an outline: its frames and what is in them, notes, texts, links, pictures and arrows. Use read_pictures to see the pictures.', { canvas: { type: 'string', description: 'Its name.' } }, ['canvas'], async (args) => {
-        const { boards, groups } = await get<Canvases>(bento, '/api/canvas');
-        const board = boardArg(boards, args.canvas);
-        const things = await thingsOf(bento, board);
-        const tree = tagsOf(bento, await boot(bento));
-        const frames = asRead(things.filter((t) => t.type === 'frame'));
-        const inFrame = (t: Thing) => frames.some((f) => f.id === t.frame);
-        /** A text on one line; a new line in it is " / ". */
-        const text = (t: Thing) => `"${line((t.text ?? '').trim().replace(/\s*\n\s*/g, ' / '), 1000)}"`;
-        const row = (t: Thing): string | null => {
-          if (t.type === 'sticky') return `- note (${t.color}): ${text(t)}`;
-          if (t.type === 'text') return `- ${(t.size ?? 0) >= 36 ? 'heading' : 'text'}: ${text(t)}`;
-          if (t.type === 'shape') return `- ${t.kind === 'ellipse' ? 'ellipse' : 'box'} (${t.color})${t.text?.trim() ? `: ${text(t)}` : ''}`;
-          if (t.type === 'link') return `- link: ${line(t.title) || 'no title'} <${line(t.url, 2000)}>`;
-          if (t.type === 'image') return `- picture ${t.id} (${pictureAbout(t)})`;
-          return null;
-        };
-        const part = (list: Thing[]) => {
-          const pens = list.filter((t) => t.type === 'pen').length;
-          return [...asRead(list).map(row).filter((r): r is string => !!r), ...(pens ? [`- ${many(pens, 'line')} drawn by hand (not readable as text)`] : [])];
-        };
-        const out = [`# ${boardRow(board, groups, tree).slice(2)}`, 'In the order one reads: from the top, and in a row from the left.'];
-        for (const f of frames) {
-          const list = part(things.filter((t) => t.frame === f.id));
-          out.push('', `## Frame "${line(f.name, 120)}"`, ...(list.length ? list : ['Empty.']));
-        }
-        const free = part(things.filter((t) => t.type !== 'frame' && !inFrame(t)));
-        if (free.length) out.push('', frames.length ? '## Outside of the frames' : '## On it', ...free);
-        const called = (id?: string) => {
-          const t = things.find((x) => x.id === id);
-          return !t ? 'nothing' : t.type === 'image' ? `picture ${t.id}` : `"${line(t.text ?? t.name ?? t.title, 80)}"`;
-        };
-        const arrows = things.filter((t) => t.type === 'arrow' && (t.a?.bind || t.b?.bind));
-        if (arrows.length) out.push('', '## Arrows', ...arrows.map((t) => `- ${called(t.a?.bind)} ${t.head === 'both' ? '↔' : t.head === 'none' ? '—' : '→'} ${called(t.b?.bind)}`));
-        if (!things.length) out.push('', 'It is empty.');
-        return say(out);
-      })
+    ? tool(
+        'read_canvas',
+        'A canvas',
+        'What is on a canvas, as an outline: its frames and what is in them, notes, texts, links, pictures and arrows. Use read_pictures to see the pictures.',
+        { canvas: { type: 'string', description: 'Its name.' }, frame: { type: 'string', description: 'Only this frame, by its name, with the frames inside of it.' } },
+        ['canvas'],
+        async (args) => {
+          const { boards, groups } = await get<Canvases>(bento, '/api/canvas');
+          const board = boardArg(boards, args.canvas);
+          const l = layoutOf(await thingsOf(bento, board));
+          const only = args.frame === undefined ? null : frameArg(l, args.frame, board);
+          const tree = tagsOf(bento, await boot(bento));
+          const shown = only ? l.frames.filter((f) => f === only || l.inside(only, true).includes(f)) : l.frames;
+          const head = (f: Thing) => {
+            const own = l.inside(f);
+            const [n, k] = [own.filter((t) => t.type === 'image').length, own.filter((t) => t.type === 'frame').length];
+            const rest = own.length - n - k;
+            const up = l.of(f);
+            return `${frameName(f)}${up ? `, inside the frame ${frameName(up)}` : ''}: ${own.length ? [many(n, 'picture'), k && many(k, 'frame'), rest && many(rest, 'other thing')].filter(Boolean).join(', ') : 'empty'}`;
+          };
+          const count = (list: Thing[]) => many(list.filter((t) => t.type === 'image').length, 'picture');
+          const free = l.things.filter((t) => t.type !== 'frame' && !l.of(t));
+          const top = [`# ${boardRow(board, groups, tree).slice(2)}`, ...(l.frames.length ? [`${many(l.frames.length, 'frame')}, ${count(l.things)}${free.length ? ` (${count(free)} outside of the frames)` : ''}.`] : [])];
+          const out = [...top, 'In the order one reads: from the top, and in a row from the left.'];
+          for (const f of shown) out.push('', `## Frame ${head(f)}`, ...rowsOf(l, l.inside(f).filter((t) => t.type !== 'frame')));
+          if (!only) {
+            const rows = rowsOf(l, free);
+            if (rows.length) out.push('', l.frames.length ? '## Outside of the frames' : '## On it', ...rows);
+          }
+          const called = (id?: string) => {
+            const t = l.things.find((x) => x.id === id);
+            return !t ? 'nothing' : t.type === 'image' ? `picture ${t.id}` : `"${line(t.text ?? t.name ?? t.title, 80)}"`;
+          };
+          const here = only && new Set(l.inside(only, true).map((t) => t.id));
+          const arrows = l.things.filter((t) => t.type === 'arrow' && (t.a?.bind || t.b?.bind) && (!here || here.has(t.a?.bind ?? '') || here.has(t.b?.bind ?? '')));
+          if (arrows.length) out.push('', '## Arrows', ...arrows.map((t) => `- ${called(t.a?.bind)} ${t.head === 'both' ? '↔' : t.head === 'none' ? '—' : '→'} ${called(t.b?.bind)}`));
+          if (!l.things.length) out.push('', 'It is empty.');
+          if (!only && l.frames.length && out.join('\n').length > LONG)
+            return say([...top, 'It has a lot on it: ask again with one "frame" to read what is in it.', '', '## Frames', ...l.frames.map((f) => `- ${head(f)}`), '', `Outside of the frames: ${count(free)}, ${many(free.filter((t) => t.type !== 'image').length, 'other thing')}.`]);
+          return say(out);
+        },
+      )
     : null;
 
 const pictures: Make = (bento) => {
@@ -392,9 +477,11 @@ const pictures: Make = (bento) => {
   return tool(
     'read_pictures',
     'Pictures',
-    `Shows you the pictures of a canvas, of the tray, or of the weekly notes of a week. At most ${SIZES.normal.most} in one answer (small: ${SIZES.small.most}, full: ${SIZES.full.most}); the answer names the others.`,
+    `Shows you the pictures of a canvas, of one frame on it, of the tray, or of the weekly notes of a week. At most ${SIZES.normal.most} in one answer (small: ${SIZES.small.most}, full: ${SIZES.full.most}); the answer says how to get the next ones. In the order one reads: from the top, and in a row from the left.`,
     {
       from: { type: 'string', description: 'The name of the canvas, "tray", or a day of the week (YYYY-MM-DD).' },
+      frame: { type: 'string', description: 'Only the pictures of this frame of the canvas, by its name, with the frames inside of it. The first answer has the notes and texts of the frame too, if there are any.' },
+      start: { type: 'integer', minimum: 1, description: 'From which one on (none: 1): for the next ones, as an answer says.' },
       pictures: { type: 'array', items: { type: 'string' }, description: 'Only these, by the ids of an earlier answer.' },
       size: { type: 'string', enum: Object.keys(SIZES), description: 'small: 240 px, to find one among many. normal: 1024 px. full: as stored, for small print.' },
     },
@@ -407,8 +494,14 @@ const pictures: Make = (bento) => {
       const wanted = args.pictures as string[] | undefined;
       if (wanted !== undefined && !(Array.isArray(wanted) && wanted.every((x) => typeof x === 'string'))) throw new ToolError('"pictures" is a list of ids, as an earlier answer gave them.');
 
+      const start = args.start ?? 1;
+      if (typeof start !== 'number' || !Number.isInteger(start) || start < 1) throw new ToolError('"start" is a whole number from 1 on.');
+
       let where: string;
+      /** What else a frame says. */
+      let more: string[] = [];
       let all: { id: string; asset: string; about: string }[];
+      if (args.frame !== undefined && (from.trim().toLowerCase() === 'tray' || isDay(from))) throw new ToolError('Only a canvas has frames: give its name as "from".');
       if (isDay(from) && bento.may('notes')) {
         const monday = mondayOf(from);
         where = `in the weekly notes of week ${weekNumber(monday)}`;
@@ -422,27 +515,48 @@ const pictures: Make = (bento) => {
         } else {
           const board = boardArg(boards, from);
           where = `on the canvas "${line(board.name, 120)}"`;
-          const things = await thingsOf(bento, board);
-          const frame = (t: Thing) => things.find((f) => f.type === 'frame' && f.id === t.frame);
-          all = asRead(things.filter((t) => t.type === 'image' && t.asset)).map((t) => ({ id: t.id, asset: t.asset!, about: pictureAbout(t) + (frame(t) ? `, in the frame "${line(frame(t)!.name, 120)}"` : '') }));
+          const l = layoutOf(await thingsOf(bento, board));
+          const only = args.frame === undefined ? null : frameArg(l, args.frame, board);
+          const things = only ? l.inside(only, true) : l.things;
+          if (only) {
+            where = `in the frame ${frameName(only)} ${where}`;
+            more = rowsOf(l, things.filter((t) => t.type !== 'frame'), false);
+          }
+          // (Frame by frame: the ones that belong together stand together.)
+          const parts = [...l.frames.filter((f) => !only || f === only || things.includes(f)), undefined];
+          const list = things.filter((t) => t.type === 'image' && t.asset);
+          all = parts
+            .flatMap((f) => asRead(list.filter((t) => l.of(t) === f)))
+            .map((t) => ({ id: t.id, asset: t.asset!, about: [pictureAbout(t), l.of(t) && l.of(t) !== only && `in the frame ${frameName(l.of(t)!)}`, l.group(t) && `group ${l.group(t)}`].filter(Boolean).join(', ') }));
         }
       }
-      if (!all.length) return say([`There are no pictures ${where}.`]);
+      const also = more.length ? ['', 'Also in this frame:', ...more] : args.frame !== undefined ? ['No notes or texts are in this frame.'] : [];
+      if (!all.length) return say([`There are no pictures ${where}.`, ...also]);
 
       const unknown = wanted?.filter((id) => !all.some((p) => p.id === id)) ?? [];
       if (unknown.length) throw new ToolError(`Not ${where}: ${unknown.slice(0, 5).map((x) => line(x, 70)).join(', ')}. The pictures there: ${all.slice(0, 100).map((p) => p.id).join(', ')}.`);
       const list = wanted ? all.filter((p) => wanted.includes(p.id)) : all;
+      if (start > list.length) throw new ToolError(`There are only ${many(list.length, 'picture')} ${where}${wanted ? ' of these' : ''}: "start" is ${start}.`);
       const { end, most } = SIZES[size];
-      const shown = list.slice(0, most);
-      const out: Content[] = [{ type: 'text', text: `${many(all.length, 'picture')} ${where}, ${shown.length === all.length ? 'all of them here' : `${shown.length} of them here`}.` }];
-      for (const p of shown) {
-        // (A picture from before there were smaller copies has only itself.)
-        let res = await bento.ask(`/api/media/${p.asset}${end}`);
-        if (res.status === 404 && end) res = await bento.ask(`/api/media/${p.asset}`);
-        out.push({ type: 'text', text: `${p.id}: ${p.about}${res.ok ? '' : '. Its file is missing.'}` });
-        if (res.ok) out.push({ type: 'image', data: base64(new Uint8Array(await res.arrayBuffer())), mimeType: res.headers.get('Content-Type') ?? 'image/webp' });
-      }
-      if (list.length > shown.length) out.push({ type: 'text', text: `Not here yet, ask again with "pictures": ${list.slice(most).map((p) => p.id).join(', ')}` });
+      const got = await Promise.all(
+        list.slice(start - 1, start - 1 + most).map(async (p) => {
+          // (A picture from before there were smaller copies has only itself.)
+          let res = await bento.ask(`/api/media/${p.asset}${end}`);
+          if (res.status === 404 && end) res = await bento.ask(`/api/media/${p.asset}`);
+          return { ...p, type: res.headers.get('Content-Type') ?? 'image/webp', bytes: res.ok ? new Uint8Array(await res.arrayBuffer()) : null };
+        }),
+      );
+      // (Large ones: as many as one answer can carry, one at least.)
+      let room = MOST_BYTES;
+      const shown = got.filter((p, i) => (room -= p.bytes?.length ?? 0) >= 0 || i === 0);
+      const last = start + shown.length - 1;
+      const next = last < list.length ? `The next ones: ask again with "start": ${last + 1}.` : '';
+      const out: Content[] = [{ type: 'text', text: [`${many(list.length, 'picture')} ${where}. ${shown.length === list.length ? 'All of them are here.' : `Here: ${start === last ? start : `${start} to ${last}`}. ${next}`}`, ...(start === 1 ? also : [])].join('\n') }];
+      shown.forEach((p, i) => {
+        out.push({ type: 'text', text: `${start + i} of ${list.length}, id ${p.id}: ${size === 'full' ? '' : 'stored as '}${p.about}${p.bytes ? '' : '. Its file is missing.'}` });
+        if (p.bytes) out.push({ type: 'image', data: base64(p.bytes), mimeType: p.type });
+      });
+      if (next) out.push({ type: 'text', text: next });
       return out;
     },
   );

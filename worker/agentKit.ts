@@ -137,3 +137,47 @@ export async function eventsOf(bento: Bento, b: Boot, from: string, to: string):
   );
   return { events: [...events, ...theirs.flat()], wrong };
 }
+
+// ---------- names ----------
+
+/** The words of a name, without signs and accents: "Café – plan!" is "cafe plan". */
+const bare = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .match(/[\p{L}\d]+/gu) ?? [];
+
+/** How many letters are wrong, missing or too many; more than `most`: it does not matter. */
+function wrongLetters(a: string, b: string, most: number): number {
+  if (Math.abs(a.length - b.length) > most) return most + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** What a name means that was said from memory: the same name; a part of it; its words in another
+ *  order or with other signs; nearly the same letters. The first of these that something fits.
+ *  Only for what is read: what is changed is named exactly. */
+export function meant<T>(list: T[], said: string, name: (t: T) => string): T[] {
+  const low = said.trim().toLowerCase();
+  const words = bare(said);
+  if (!low) return [];
+  const near = (w: string, of: string[]) => of.some((o) => wrongLetters(w, o, 2) <= (w.length >= 8 ? 2 : w.length >= 4 ? 1 : 0));
+  const tests = [
+    (n: string) => n.trim().toLowerCase() === low,
+    (n: string) => !!words.length && bare(n).join(' ') === words.join(' '),
+    (n: string) => n.toLowerCase().includes(low),
+    (n: string) => !!words.length && words.every((w) => bare(n).some((o) => o.startsWith(w))),
+    (n: string) => !!words.length && words.every((w) => near(w, bare(n))),
+  ];
+  for (const test of tests) {
+    const hit = list.filter((t) => test(name(t)));
+    if (hit.length) return hit;
+  }
+  return [];
+}
