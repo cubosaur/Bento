@@ -1,0 +1,29 @@
+# Installs a released Bento on an empty Windows and uses it as a person would: the first start, a task,
+# an agent, another device, a new start, and removing it (scripts/try-installer.mjs). By hand: Actions,
+# Installer, Run workflow.
+name: Installer
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The release to try (next, or one like v2.12)
+        default: next
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - shell: bash
+        env: { RELEASE: '${{ inputs.release }}' }
+        run: |
+          at="https://github.com/cubosaur/bento/releases/download/$RELEASE"
+          curl -fsSLO "$at/Bento-setup.exe" -O "$at/update.json"
+          node scripts/try-installer.mjs Bento-setup.exe "$(node -p 'JSON.parse(require("fs").readFileSync("update.json", "utf8")).version')" shots
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: pictures, path: shots, if-no-files-found: ignore, retention-days: 7 }
