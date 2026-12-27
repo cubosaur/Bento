@@ -1,3 +1,4 @@
+import { accentTones, hexOf, STANDARD_ACCENT, TAG_COLORS } from './colors';
 import { hasKept, share, synced } from './prefs';
 import { Signal, toast } from './signal';
 import { setZoom } from './zoom';
@@ -15,6 +16,11 @@ import { setZoom } from './zoom';
  * first). <html data-theme> is 'light' or 'dark' (index.html sets it before the first paint);
  * the light look has the warm colours of Claude's light look (styles/app.css).
  *
+ * The accent (Settings, Appearance, 2.14): the colour of buttons, links and what is picked. The
+ * standard one (blue on the dark look, clay on the light one: styles/app.css), one of the colours
+ * of the tags, or a colour of the person's own. Its tones for the look that shows are worked out
+ * in lib/colors.ts and stand on <html>, over those of app.css. One for all devices too.
+ *
  * The text size (Settings, Appearance, 1.115): Small, Standard,
  * Large, Larger (90, 100, 115, 130%), and Ctrl + , Ctrl − and Ctrl 0 anywhere. Everything grows
  * together, as with the zoom of a browser: CSS zoom on <html> (lib/zoom.ts says what that means
@@ -22,7 +28,8 @@ import { setZoom } from './zoom';
  * `bento.size`, which index.html reads before the first paint.
  *
  * A new tab (Settings, Appearance, 2.4; the Windows app): how the pages to pick from show in it
- * (views/NewTab.tsx). One for all devices too. */
+ * (views/NewTab.tsx), and how many of them at once when they show as pages (2 x 2, 3 x 3, 4 x 4).
+ * One for all devices too. */
 
 export type MotionPref = 'system' | 'reduce' | 'full';
 export type ContrastPref = 'system' | 'more' | 'standard';
@@ -35,6 +42,9 @@ const CONTRAST_KEY = 'bento.contrast';
 /** index.html reads this key too. */
 const THEME_KEY = 'bento.theme';
 const NEW_TAB_KEY = 'bento.newtab';
+const NEW_TAB_GRID_KEY = 'bento.newtab.grid';
+const ACCENT_KEY = 'bento.accent';
+const OWN_ACCENT_KEY = 'bento.accent.own';
 const NEW_TAB_LOOKS: NewTabLook[] = ['icons', 'cards', 'pages'];
 
 function kept<T extends string>(key: string, allowed: readonly T[]): T {
@@ -59,7 +69,19 @@ export const motionPref = new Signal<MotionPref>(kept(MOTION_KEY, ['system', 're
 export const contrastPref = new Signal<ContrastPref>(kept(CONTRAST_KEY, ['system', 'more', 'standard']));
 export const themePref = new Signal<ThemePref>(kept(THEME_KEY, ['system', 'light', 'dark']));
 export const newTabLook = new Signal<NewTabLook>(kept(NEW_TAB_KEY, NEW_TAB_LOOKS));
-/** The look that shows now (the dots of the canvas follow it). */
+/** So many pages next to each other, and so many rows of them, fill a new tab. */
+export const NEW_TAB_GRIDS = [2, 3, 4] as const;
+export type NewTabGrid = (typeof NEW_TAB_GRIDS)[number];
+const gridOf = (v: unknown): NewTabGrid | undefined => NEW_TAB_GRIDS.find((g) => g === v);
+function keptGrid(): NewTabGrid {
+  try {
+    return gridOf(Number(localStorage.getItem(NEW_TAB_GRID_KEY))) ?? 2;
+  } catch {
+    return 2;
+  }
+}
+export const newTabGrid = new Signal<NewTabGrid>(keptGrid());
+
 export const TEXT_SIZES = [90, 100, 115, 130] as const;
 export type TextSize = (typeof TEXT_SIZES)[number];
 /** index.html reads this key too. */
@@ -75,7 +97,25 @@ function keptSize(): TextSize {
 }
 
 export const textSize = new Signal<TextSize>(keptSize());
+/** The look that shows now (the dots of the canvas follow it). */
 export const theme = new Signal<'light' | 'dark'>(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+
+/** What the accent can be: 'standard', a key of TAG_COLORS, or a colour of one's own ("#5b9dff"). */
+const accentOf = (v: unknown): string | undefined => (v === 'standard' || (typeof v === 'string' && Object.hasOwn(TAG_COLORS, v)) ? (v as string) : hexOf(v));
+
+function keptColor(key: string, parse: (v: unknown) => string | undefined): string | undefined {
+  try {
+    return parse(localStorage.getItem(key));
+  } catch {
+    return undefined;
+  }
+}
+
+export const accentPref = new Signal<string>(keptColor(ACCENT_KEY, accentOf) ?? 'standard');
+/** The last colour of the person's own ('' while there was none): it stays to pick from. */
+export const ownAccent = new Signal<string>(keptColor(OWN_ACCENT_KEY, hexOf) ?? '');
+/** The colour that was picked, as it is (the standard one: that of the look that shows). */
+export const accentHex = (pref: string): string => TAG_COLORS[pref] ?? hexOf(pref) ?? STANDARD_ACCENT[theme.value];
 
 const media = (query: string) => (typeof matchMedia === 'function' ? matchMedia(query) : null);
 const systemCalm = media('(prefers-reduced-motion: reduce)');
@@ -102,8 +142,19 @@ function apply(): void {
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', now);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f3f1ea' : '#1b1b1b');
   theme.set(now);
+  paintAccent();
   setZoom(textSize.value / 100);
   tellBars();
+}
+
+/** The names of the tones on <html> now. */
+let tones: string[] = [];
+function paintAccent(): void {
+  const { style, dataset } = document.documentElement;
+  const next = accentPref.value === 'standard' ? {} : accentTones(accentHex(accentPref.value), theme.value, dataset.contrast === 'more');
+  for (const name of tones) if (!(name in next)) style.removeProperty(name);
+  for (const [name, value] of Object.entries(next)) style.setProperty(name, value);
+  tones = Object.keys(next);
 }
 
 /** Before the first paint (main.tsx), and whenever the system changes its setting. */
@@ -136,6 +187,54 @@ export const setMotion = look<MotionPref>('look.motion', MOTION_KEY, motionPref,
 export const setContrast = look<ContrastPref>('look.contrast', CONTRAST_KEY, contrastPref, ['system', 'more', 'standard']);
 export const setTheme = look<ThemePref>('look.theme', THEME_KEY, themePref, ['system', 'light', 'dark']);
 export const setNewTabLook = look<NewTabLook>('look.newTab', NEW_TAB_KEY, newTabLook, NEW_TAB_LOOKS);
+
+function keepGrid(value: NewTabGrid): void {
+  try {
+    localStorage.setItem(NEW_TAB_GRID_KEY, String(value));
+  } catch {
+    /* no storage: the choice holds until the page is closed */
+  }
+  newTabGrid.set(value);
+}
+synced<NewTabGrid>({ name: 'look.newTabGrid', get: () => newTabGrid.value, apply: keepGrid, parse: gridOf, stored: () => hasKept(NEW_TAB_GRID_KEY) });
+export function setNewTabGrid(value: NewTabGrid): void {
+  keepGrid(value);
+  share('look.newTabGrid');
+}
+
+/** Shows an accent without keeping it (while a colour of one's own is dragged). */
+export function showAccent(value: string): void {
+  accentPref.set(value);
+  paintAccent();
+}
+
+function keepColor(key: string, value: string, none: string): void {
+  try {
+    if (value === none) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    /* no storage: the choice holds until the page is closed */
+  }
+}
+function keepAccent(value: string): void {
+  keepColor(ACCENT_KEY, value, 'standard');
+  showAccent(value);
+}
+function keepOwnAccent(value: string): void {
+  keepColor(OWN_ACCENT_KEY, value, '');
+  ownAccent.set(value);
+}
+
+synced<string>({ name: 'look.accent', get: () => accentPref.value, apply: keepAccent, parse: accentOf, stored: () => hasKept(ACCENT_KEY) });
+synced<string>({ name: 'look.accentOwn', get: () => ownAccent.value, apply: keepOwnAccent, parse: hexOf, stored: () => hasKept(OWN_ACCENT_KEY) });
+
+export function setAccent(value: string): void {
+  keepAccent(value);
+  share('look.accent');
+  if (!hexOf(value)) return;
+  keepOwnAccent(value);
+  share('look.accentOwn');
+}
 
 function keepSize(value: TextSize): void {
   try {

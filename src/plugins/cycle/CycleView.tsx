@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { RowMenu, type Choice } from '../../components/ItemMenus';
-import { LockPage } from '../../components/PinLock';
+import { LockPage, LockStill } from '../../components/PinLock';
 import { addDays, DAY_NAMES, DAY_SHORT, daysBetween, fromIso, mondayOf, monthName, monthYear, todayIso, weekdayOf } from '../../lib/dates';
 import type { PageProps } from '../../lib/plugins';
 import { useSignal } from '../../lib/signal';
+import { useStill } from '../../lib/still';
 import { undoChoice } from '../../lib/undo';
 import { waiting } from '../../lib/outbox';
-import { addMonths, blindDay, changed, dayOf as dayRead, est, isBlind, loadRange, lock, markBlind, month, monthOf, rangeLoaded, readState, setDay as setRead, settings, type Day } from './store';
+import { addMonths, blindDay, changed, dayOf as dayRead, est, isBlind, loadRange, lock, markBlind, month, monthOf, rangeLoaded, readState, setDay as setRead, settings, useMonth, type Day } from './store';
 
 /* The page of Health: a month of days. A day is red when it was a period day,
  * violet when it had a migraine, and half of each when both; a day that is likely a period day
@@ -32,7 +33,8 @@ function inDays(today: string, next: string): string {
 export function CycleView({ mobile }: PageProps) {
   const state = useSignal(lock.state);
   const set = useSignal(settings);
-  const first = useSignal(month);
+  const first = useMonth();
+  const still = useStill();
   useSignal(changed);
   const { away } = useSignal(waiting);
   /** Today, read again when the window comes back (a window in the tray lives for days). */
@@ -45,10 +47,11 @@ export function CycleView({ mobile }: PageProps) {
   // The page shows: Health does not lock by itself while it does, and it asks the server how the
   // lock and the settings are (another device may have changed them).
   useEffect(() => {
+    if (still) return void readState().catch(() => undefined);
     lock.shows(true);
     void readState().catch(() => undefined);
     return () => lock.shows(false);
-  }, []);
+  }, [still]);
 
   /** No connection, and these days were not read: a day can be marked, and joins the rest later. */
   const blind = isBlind(from, to);
@@ -58,7 +61,7 @@ export function CycleView({ mobile }: PageProps) {
 
   // The month: read when Health is open, and again when the window comes back.
   useEffect(() => {
-    if (!state.open || away) return;
+    if (!state.open || away || (still && state.pin)) return;
     void loadRange(from, to);
     const back = () => {
       if (document.visibilityState !== 'visible') return;
@@ -71,11 +74,12 @@ export function CycleView({ mobile }: PageProps) {
       window.removeEventListener('focus', back);
       document.removeEventListener('visibilitychange', back);
     };
-  }, [from, to, state.open, away, missing]);
+  }, [from, to, state.open, state.pin, away, missing, still]);
 
   // Ctrl+L locks; Ctrl+← and Ctrl+→ change the month, Ctrl+. is this month (as the weeks of the
   // other pages; not while typing or in a dialog).
   useEffect(() => {
+    if (still) return;
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('.dialog-backdrop')) return;
@@ -88,7 +92,7 @@ export function CycleView({ mobile }: PageProps) {
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [still]);
 
   // A phone: a swipe to the side changes the month, as it changes the week on the other pages.
   const box = useRef<HTMLDivElement>(null);
@@ -118,21 +122,17 @@ export function CycleView({ mobile }: PageProps) {
   }, [mobile, state.open, state.known]);
 
   // Before the server said how the lock is, and while it is locked: nothing of Health.
-  if (!state.known && !blind) return <div className="cy" />;
-  if (state.pin && !state.open && !blind) {
-    return (
-      <LockPage
-        lock={lock}
-        veil={
-          <div className="cy-veil" aria-hidden="true">
-            {Array.from({ length: DAYS }, (_, i) => (
-              <i key={i} />
-            ))}
-          </div>
-        }
-      />
-    );
-  }
+  if (!state.known && (!blind || still)) return <div className="cy" />;
+  const veil = (
+    <div className="cy-veil" aria-hidden="true">
+      {Array.from({ length: DAYS }, (_, i) => (
+        <i key={i} />
+      ))}
+    </div>
+  );
+  // (In a new tab Health with a PIN is always locked.)
+  if (still && state.pin) return <LockStill name={lock.name} veil={veil} />;
+  if (state.pin && !state.open && !blind) return <LockPage lock={lock} veil={veil} />;
 
   const e = set.period && !blind ? est() : null;
   const likely = new Set(e?.likely ?? []);

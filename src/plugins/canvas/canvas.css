@@ -258,6 +258,24 @@
   rotate: -4deg;
 }
 
+/* All of a canvas, only to look at (a new tab: CanvasStill.tsx). */
+.cv-still {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--canvas);
+}
+.main:has(> .cv-still) {
+  padding: 0;
+}
+.cv-still-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
 /* ------------------------------------------------------------ a canvas */
 
 .cv {

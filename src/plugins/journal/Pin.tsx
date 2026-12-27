@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { Dialog } from '../../components/Panels';
+import { LockStill } from '../../components/PinLock';
 import { email, TOUCH_DEVICE } from '../../lib/app';
 import { ApiError } from '../../lib/api';
 import { isOnPc } from '../../lib/hosting';
@@ -147,6 +148,17 @@ let fingerAsked = 0;
 
 const VEIL = [38, 100, 100, 82, 0, 100, 94, 100, 60, 0, 100, 88, 100, 45, 0, 100, 96, 70];
 
+const Veil = () => (
+  <div className="jr-veil" aria-hidden="true">
+    {VEIL.map((w, i) => (
+      <i key={i} style={{ width: `${w}%` }} />
+    ))}
+  </div>
+);
+
+/** In a new tab. */
+export const LockedStill = () => <LockStill name="Journal" veil={<Veil />} />;
+
 export function LockScreen() {
   const finger = fingerOn();
   const tryFinger = useCallback(() => {
@@ -175,11 +187,7 @@ export function LockScreen() {
   }, [finger, tryFinger]);
   return (
     <div className="jr-lock">
-      <div className="jr-veil" aria-hidden="true">
-        {VEIL.map((w, i) => (
-          <i key={i} style={{ width: `${w}%` }} />
-        ))}
-      </div>
+      <Veil />
       <div className="jr-lock-card panel">
         <span className="jr-lock-ic">
           <Icon name="lock" size={24} />

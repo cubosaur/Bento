@@ -41,9 +41,10 @@ Look at a change of the page at 1280 × 800 and at 375 × 780, dark and light.
 **Plugins**
 - A plugin imports nothing of another plugin, and shared code imports no plugin. What one needs of another is a slot or a service, and must work when the other is off.
 - A plugin that is off is gone everywhere, and keeps its data.
+- A new tab shows the page of a plugin itself, small and only to look at. What a page does beyond its own box (a listener on the window, a request meant for it, its lock) asks `useStill()` first (`src/lib/still.ts`), and with a PIN it is locked there.
 
 **Look**
-- Colours are variables (`src/styles/app.css`), each with a value for the dark and the light look. Never write a colour into a rule.
+- Colours are variables (`src/styles/app.css`), each with a value for the dark and the light look. Never write a colour into a rule. The accent is picked by the person: use its tones (`--accent`, `--accent-bg` …), and give a new one a line in `accentTones` (`src/lib/colors.ts`).
 - What can be done with a thing is in its right-click menu, by finger with touch and hold (`useMenuAt`, `RowMenu`). No buttons that show only under the pointer.
 - Use what is there: `SwitchRow`, `Choice`, `DateField`, `TimeField`, `TagChip`, `Dialog`. No `<select>`, no date or time field of the browser.
 - What only a pointer or a key can do needs a way by finger too, or is left out there.

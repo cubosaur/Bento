@@ -1,34 +1,14 @@
 import { useMemo } from 'react';
 import { newId, type Tag } from './api';
 import { bootSignal } from './boot';
+import { TAG_COLORS } from './colors';
 import { ask, useService } from './plugins';
 import { hasKept, share, synced } from './prefs';
 import { overlay, own, queue, Shadow } from './outbox';
 import { Signal, useSignal } from './signal';
 import { remember } from './undo';
 
-/** The colours a tag can have, in the order of the picker (three rows of six: warm, cool, the
- *  rest). The ink colours of the sketches (notes/canvas/palette.ts) and tones between them. */
-export const TAG_COLORS: Record<string, string> = {
-  red: '#ff5a4e',
-  coral: '#ff8a65',
-  orange: '#f29d49',
-  amber: '#f2b544',
-  yellow: '#f4d35e',
-  lime: '#b9d85c',
-  green: '#4cc38a',
-  mint: '#7fdcb5',
-  teal: '#45c4c0',
-  sky: '#6cc3ff',
-  blue: '#5b9dff',
-  indigo: '#7f8cf7',
-  violet: '#a99cf5',
-  purple: '#c58bf2',
-  pink: '#f06ba8',
-  rose: '#ff8fa3',
-  sand: '#cdb892',
-  grey: '#9c9c9c',
-};
+export { TAG_COLORS };
 export const TAG_COLOR_KEYS = Object.keys(TAG_COLORS);
 /** A new category (a tag at the top) takes the first of these that no category has yet: colours far apart first. */
 export const TAG_COLOR_NEXT = ['violet', 'blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'sky', 'lime', 'purple', 'coral', 'mint', 'amber', 'indigo', 'rose', 'sand', 'grey'];

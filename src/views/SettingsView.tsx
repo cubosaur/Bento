@@ -8,10 +8,11 @@ import { api } from '../lib/api';
 import { email, TOUCH_DEVICE } from '../lib/app';
 import { hosting, isOnPc } from '../lib/hosting';
 import { GITHUB, LICENCE, REPORT, WINDOWS_APP } from '../lib/links';
+import { AccentRow } from './AccentRow';
 import { AgentsSettings } from './AgentsSettings';
 import { HostingSettings } from './HostingSettings';
 import { desktop, desktopPrefs, dismissDesktopPrompt, onWindows, setDesktopPref, type DesktopPrefs } from '../lib/desktop';
-import { contrastPref, motionPref, newTabLook, setContrast, setMotion, setNewTabLook, setTextSize, setTheme, textSize, themePref, type ContrastPref, type MotionPref, type NewTabLook, type TextSize, type ThemePref } from '../lib/look';
+import { contrastPref, motionPref, NEW_TAB_GRIDS, newTabGrid, newTabLook, setContrast, setMotion, setNewTabGrid, setNewTabLook, setTextSize, setTheme, textSize, themePref, type ContrastPref, type MotionPref, type NewTabGrid, type NewTabLook, type TextSize, type ThemePref } from '../lib/look';
 import { canNotify } from '../lib/notify';
 import { toast, useSignal } from '../lib/signal';
 import { clearKept } from '../lib/kept';
@@ -26,7 +27,6 @@ import { PluginsSettings } from './PluginsSettings';
  * categories. What is about one plugin is with that plugin, under Plugins (PluginsSettings.tsx;
  * until the plugins the categories Meetings and Calendars held the cards of two of them). */
 
-/** Light or dark (lib/look.ts), or as the device is set: icons (1.58). */
 /** The four text sizes: a letter that grows, its word the tip. */
 const SIZES: { id: TextSize; label: string; px: number }[] = [
   { id: 90, label: 'Small', px: 11 },
@@ -46,6 +46,7 @@ function LookCard() {
   const pref = useSignal(themePref);
   const size = useSignal(textSize);
   const newTab = useSignal(newTabLook);
+  const grid = useSignal(newTabGrid);
   return (
     <section className="set-card panel">
       <h3>Appearance</h3>
@@ -62,6 +63,7 @@ function LookCard() {
             ]}
           />
         </OptionRow>
+        <AccentRow />
         <OptionRow
           title="Text size"
           text={
@@ -83,6 +85,11 @@ function LookCard() {
         {hasTabs && (
           <OptionRow title="New tab" text="How your pages show in it.">
             <Choice<NewTabLook> label="New tab" value={newTab} onChange={setNewTabLook} options={NEW_TABS.map((o) => ({ ...o, preview: <NewTabPreview look={o.id} /> }))} />
+          </OptionRow>
+        )}
+        {hasTabs && newTab === 'pages' && (
+          <OptionRow title="Pages grid" text="How many pages show at once.">
+            <Choice<NewTabGrid> label="Pages grid" value={grid} onChange={setNewTabGrid} options={NEW_TAB_GRIDS.map((n) => ({ id: n, label: `${n}×${n}` }))} />
           </OptionRow>
         )}
       </div>

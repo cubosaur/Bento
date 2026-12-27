@@ -115,10 +115,11 @@ export function titleOf(t: Tab): string {
   return t.title || p?.name || 'Settings';
 }
 
-export const patchTab = (change: Partial<Pick<Tab, 'view' | 'start'>>): void => {
+export const patchTab = (change: Partial<Pick<Tab, 'view' | 'start' | 'place'>>): void => {
   const now = activeTab();
-  // (Picked in an empty tab, a page starts as in a new one: not on the canvas another tab has open.)
-  if (now.view === EMPTY && change.view !== undefined) pluginOf(change.view)?.place?.set(undefined);
+  // (Picked in an empty tab, a page starts as in a new one: not on the canvas another tab has open;
+  // or where its small page stood.)
+  if (now.view === EMPTY && change.view !== undefined) pluginOf(change.view)?.place?.set(change.place);
   set({ ...strip.value, tabs: strip.value.tabs.map((t) => (t === now ? { ...t, ...change } : t)) });
   if (change.view !== undefined) localStorage.setItem(VIEW_KEY, change.view);
 };
@@ -146,7 +147,7 @@ export function addTabs(more: Tab[], at?: number, show = more[0]?.id): void {
 /** The +, Ctrl+T and a middle click on the free part of the title bar. */
 export const addEmpty = (): void => addTabs([newTab(EMPTY)]);
 /** A page in a tab at the end, behind the one that shows. */
-export const addBehind = (view: string): void => set({ ...strip.value, tabs: [...strip.value.tabs, newTab(view)] });
+export const addBehind = (view: string, place?: unknown): void => set({ ...strip.value, tabs: [...strip.value.tabs, newTab(view, { place })] });
 
 export function duplicateTab(id: string): void {
   const tabs = noted();

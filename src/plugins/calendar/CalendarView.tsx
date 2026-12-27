@@ -19,7 +19,8 @@ import { copied, copiedRepeats, copyEvent, newEventAsk, pastedEvent } from './ev
 import { eventsOn, useEvents } from './events';
 import { TeamsImport } from './TeamsDialog';
 import { redoChoice, undoChoice } from '../../lib/undo';
-import { inPage, zoom } from '../../lib/zoom';
+import { useStill } from '../../lib/still';
+import { zoom } from '../../lib/zoom';
 
 /** Height of one hour in the grid, in px: a meeting of a quarter of an hour has one line (until
  *  1.24 an hour was 44 px; the weeks of Teams are full of short meetings). */
@@ -460,8 +461,8 @@ export function CalendarView({ start, mobile, onWeek, go }: { start: string; mob
     if (!box) return;
     // (The days are new elements in another week: the grid around them stays.)
     const watch = new ResizeObserver(() => {
-      const col = box.querySelector('.grid-col');
-      if (col) setDayWidth(inPage(col.getBoundingClientRect().width));
+      const col = box.querySelector<HTMLElement>('.grid-col');
+      if (col) setDayWidth(col.offsetWidth);
     });
     watch.observe(box);
     return () => watch.disconnect();
@@ -477,7 +478,10 @@ export function CalendarView({ start, mobile, onWeek, go }: { start: string; mob
   // A screenshot of Teams pasted or dropped on this page: its meetings can be imported. Not on a
   // phone (Import from Teams is only for the PC).
   const importing = useSignal(teamsAsk);
+  /** Only looked at, in a new tab (lib/still.ts): a paste, a drop and the keys are not for it. */
+  const still = useStill();
   useEffect(() => {
+    if (still) return;
     const imageOf = (list: FileList | undefined | null) => (TOUCH_DEVICE ? undefined : [...(list ?? [])].find((f) => f.type.startsWith('image/')));
     const paste = (e: ClipboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -513,8 +517,8 @@ export function CalendarView({ start, mobile, onWeek, go }: { start: string; mob
       window.removeEventListener('drop', drop);
       teamsAsk.set(null);
     };
-  }, []);
-  const importEl = importing && (
+  }, [still]);
+  const importEl = importing && !still && (
     <TeamsImport
       image={importing.image}
       near={start}
@@ -591,6 +595,7 @@ export function CalendarView({ start, mobile, onWeek, go }: { start: string; mob
   const picked = useRef<{ ev: CalEvent; day: string } | null>(null);
   picked.current = form && !isNew ? { ev: events.find((e) => e.id === form.id) ?? form, day: repeatDay ?? form.day } : null;
   useEffect(() => {
+    if (still) return;
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'c' || !picked.current) return;
       const target = e.target as HTMLElement | null;
@@ -599,7 +604,7 @@ export function CalendarView({ start, mobile, onWeek, go }: { start: string; mob
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [still]);
   /** Delete (Discard for a new event). The repeat of an event that repeats asks first. */
   const discard = () => {
     const was = form && !isNew ? events.find((e) => e.id === form.id) : undefined;
@@ -612,7 +617,7 @@ export function CalendarView({ start, mobile, onWeek, go }: { start: string; mob
   // New event in the menu next to a day of Notes (1.77): the calendar opens with it in its panel.
   useEffect(() => {
     const asked = newEventAsk.value;
-    if (!asked) return;
+    if (!asked || still) return;
     newEventAsk.set(null);
     create(asked.day, asked.min);
     // eslint-disable-next-line react-hooks/exhaustive-deps

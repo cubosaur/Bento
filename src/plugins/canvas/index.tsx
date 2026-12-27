@@ -7,20 +7,24 @@ import { useMenuAt } from '../../lib/app';
 import { later } from '../../lib/later';
 import type { PageProps, Plugin } from '../../lib/plugins';
 import { useSignal } from '../../lib/signal';
+import { useStill } from '../../lib/still';
 import { useTags } from '../../lib/tags';
 import { BoardLock, boardChoices, NameField, NewGroupDialog } from './boards';
 import { Picture } from './picture';
 import { view } from './prefs';
 import { DataCard, LockCard, TrayCard } from './settings';
-import { boards, canOpen, changeBoard, closeBoard, lock, NAME, nameOf, openBoard, readState } from './store';
+import { boards, canOpen, changeBoard, closeBoard, lastBoard, lock, NAME, nameOf, openBoard, readState } from './store';
 
 const CanvasView = later(() => import('./CanvasView').then((m) => m.CanvasView));
+const CanvasStill = later(() => import('./CanvasStill').then((m) => m.CanvasStill));
 
-/** The canvas that is open; undefined on the page of the canvases. */
+/** The canvas that is open; undefined on the page of the canvases. (In a new tab the one that was
+ *  opened last: CanvasStill.tsx.) */
 function useOpen() {
   const { open } = useSignal(view);
   const all = useSignal(boards);
   useSignal(lock.state);
+  if (useStill()) return lastBoard(all);
   return open ? all?.find((b) => b.id === open) : undefined;
 }
 
@@ -108,7 +112,8 @@ function CanvasHead() {
 function CanvasMark() {
   const state = useSignal(lock.state);
   const all = useSignal(boards);
-  if (!state.pin || !state.open || !all?.some((b) => b.locked)) return null;
+  const still = useStill();
+  if (still || !state.pin || !state.open || !all?.some((b) => b.locked)) return null;
   return (
     <button className="icon-btn nav-lock" aria-label="Lock the canvases" title="Lock the canvases" onClick={lock.lockNow}>
       <Icon name="unlock" size={14} />
@@ -127,6 +132,7 @@ const canvas: Plugin = {
   author: 'Angelo Tsiflas',
   page: CanvasView,
   picture: Picture,
+  still: { page: CanvasStill, place: () => lastBoard()?.id },
   place: { get: () => view.value.open, set: (id) => (typeof id === 'string' ? openBoard(id) : closeBoard()) },
   title: CanvasTitle,
   lead: CanvasLead,

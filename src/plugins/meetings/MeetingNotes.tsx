@@ -12,6 +12,7 @@ import { usePicked } from '../../lib/marquee';
 import { useNotes } from '../../lib/notes';
 import { useService, type PageProps } from '../../lib/plugins';
 import { toast, useSignal } from '../../lib/signal';
+import { STILL_MOST, useStill } from '../../lib/still';
 import { useTagsOn } from '../../lib/tags';
 import { undoChoice } from '../../lib/undo';
 import { asked, group, GROUPS, setGroup } from './asked';
@@ -147,6 +148,16 @@ function useCalendar(start: string, on: boolean): ((day: string) => CalEvent[]) 
   return cal && on ? cal.on : null;
 }
 
+/** The first notes of these sections. */
+function first<S extends { notes: Note[] }>(sections: S[], most: number): S[] {
+  let left = most;
+  return sections.flatMap((s) => {
+    const notes = s.notes.slice(0, left);
+    left -= notes.length;
+    return notes.length ? [{ ...s, notes }] : [];
+  });
+}
+
 /** The page Meeting notes:
  *  cards with a title, a day, a tag and points, under a line for
  *  each month, each tag or each meeting; or one week, a row for each day, with the meetings of
@@ -213,8 +224,9 @@ export function MeetingNotes({ start, setStart }: PageProps) {
   // "Add meeting notes" on another page (asked.ts): open immediately if already here, else wait
   // for the server list so a note added on another device does not get duplicated.
   const wanted = useSignal(asked);
+  const still = useStill();
   useEffect(() => {
-    if (!wanted || loading || error) return;
+    if (!wanted || still || loading || error) return;
     if (!list.synced && !notes.some((n) => noteIsFor(n, wanted))) return;
     asked.set(null);
     openFor(wanted);
@@ -411,7 +423,7 @@ export function MeetingNotes({ start, setStart }: PageProps) {
                 <p>No meeting notes with this tag.</p>
               </div>
             )}
-            {sections().map((s) => (
+            {(still ? first(sections(), STILL_MOST) : sections()).map((s) => (
               <section key={s.key} className="mn-group">
                 <h3 className="month-h">
                   {s.head}
@@ -423,7 +435,7 @@ export function MeetingNotes({ start, setStart }: PageProps) {
           </>
         )}
       </div>
-      {addTask && <SelectionBar onAdd={toTasks} />}
+      {addTask && !still && <SelectionBar onAdd={toTasks} />}
       {/* What can be done with a note is in its menu: no buttons on the card. */}
       {menu.at && askedNote && (
         <RowMenu

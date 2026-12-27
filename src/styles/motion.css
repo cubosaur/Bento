@@ -208,6 +208,14 @@
 :root[data-motion] .color-dot.active {
   animation: m-jelly 0.6s ease-out;
 }
+/* A handle of the colour wheel grows while it is held. */
+:root[data-motion] .cw-knob {
+  transition: scale 0.4s var(--m-spring);
+}
+:root[data-motion] .cw-wheel[data-held='ring'] .cw-knob.hue,
+:root[data-motion] .cw-wheel[data-held='square'] .cw-knob:not(.hue) {
+  scale: 1.25;
+}
 /* Menu rows and the rows of the sidebar: what is in them springs a little to the right. */
 :root[data-motion] :is(.menu button, .nav-item) {
   transition:
@@ -290,19 +298,22 @@
 :root[data-motion] :is(.icon-btn, .btn, .menu button, .nav-item, .update-pop, .tag-chip.chip-add, .new-card, .newtab-tile):hover:not(:disabled) {
   --ion: 1;
 }
-/* A new tab: its pages come in one after the other, and a drawing of one lifts. */
-:root[data-motion] .newtab-tile {
+/* A new tab: its pages come in one after the other. */
+:root[data-motion] :is(.newtab-tile, .newtab-page) {
   animation: m-item 0.5s var(--m-spring) backwards;
   animation-delay: calc(var(--i, 0) * 22ms);
 }
-:root[data-motion] .newtab-tile .page-pic {
+:root[data-motion] .newtab-page {
   transition:
     border-color 0.15s ease,
     box-shadow 0.2s ease,
     translate 0.45s var(--m-spring);
 }
-:root[data-motion] .newtab-tile:hover .page-pic {
-  translate: 0 -3px;
+:root[data-motion] .newtab-page:hover {
+  translate: 0 -2px;
+}
+:root[data-motion] .newtab-live.on {
+  animation: m-field 0.25s ease-out backwards;
 }
 /* The arrow that minimizes a meeting card stays where it is under the pointer; it turns when
    the card opens or closes (up while open, down when minimized). */

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { Signal } from './signal';
-import { inPage } from './zoom';
+import { inPageOf } from './zoom';
 
 /** The address of the person who is signed in. */
 export const email = new Signal('');
@@ -79,7 +79,7 @@ export function pinToday(box: HTMLElement, rows: string, today: string): () => v
   const row = box.querySelector<HTMLElement>(today);
   if (!row) return () => {};
   const pin = () => {
-    box.scrollTop += inPage(row.getBoundingClientRect().top - box.getBoundingClientRect().top);
+    box.scrollTop += inPageOf(box, row.getBoundingClientRect().top - box.getBoundingClientRect().top);
   };
   pin();
   const watch = new ResizeObserver(pin);

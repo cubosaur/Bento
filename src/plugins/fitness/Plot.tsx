@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { inPage } from '../../lib/zoom';
+import { inPage, inPageOf } from '../../lib/zoom';
 
 /* The drawing of Fitness: a plot is drawn at the width it has (a line stays 2 px, a letter stays
  * a letter), and says where the pointer or the finger is over it. */
@@ -32,7 +32,7 @@ export function Plot({ h, label, draw, move }: { h: number; label: string; draw:
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const read = () => setW(Math.round(inPage(el.getBoundingClientRect().width)));
+    const read = () => setW(Math.round(inPageOf(el.parentElement!, el.getBoundingClientRect().width)));
     read();
     const watch = new ResizeObserver(read);
     watch.observe(el);

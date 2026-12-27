@@ -73,6 +73,8 @@ export type Arrange = 'group' | 'tag' | 'recent';
 export interface CanvasView {
   /** The canvas that is open (null: the page of the canvases). */
   open: string | null;
+  /** The one that was open last. */
+  last: string | null;
   arrange: Arrange;
   /** The page shows only canvases with this tag. */
   filter: string | null;
@@ -81,11 +83,12 @@ export interface CanvasView {
 }
 
 const VIEW_KEY = 'bento.canvas.view';
-const VIEW_START: CanvasView = { open: null, arrange: 'group', filter: null, traySmall: TOUCH_DEVICE };
+const VIEW_START: CanvasView = { open: null, last: null, arrange: 'group', filter: null, traySmall: TOUCH_DEVICE };
 
 export const view = new Signal<CanvasView>(
   read(VIEW_KEY, VIEW_START, (k) => ({
     open: typeof k?.open === 'string' ? k.open : null,
+    last: typeof k?.last === 'string' ? k.last : typeof k?.open === 'string' ? k.open : null,
     arrange: k?.arrange === 'tag' || k?.arrange === 'recent' ? k.arrange : 'group',
     filter: typeof k?.filter === 'string' ? k.filter : null,
     traySmall: typeof k?.traySmall === 'boolean' ? k.traySmall : TOUCH_DEVICE,
@@ -93,7 +96,7 @@ export const view = new Signal<CanvasView>(
 );
 
 export function setView(change: Partial<CanvasView>): void {
-  view.set({ ...view.value, ...change });
+  view.set({ ...view.value, ...change, ...(change.open ? { last: change.open } : null) });
   write(VIEW_KEY, view.value);
 }
 

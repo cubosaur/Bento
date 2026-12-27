@@ -11,6 +11,8 @@
   --border-2: #2f2f2f;
   --text: #dedede;
   --text-dim: #969696;
+  /* The standard accent and its tones. Another one (Settings, Appearance) puts its own on <html>
+     over them (lib/colors.ts, accentTones: a new tone gets a line there too). */
   --accent: #5b9dff;
   --accent-rgb: 91 157 255;
   --accent-hover: #74acff;
@@ -55,7 +57,7 @@
   --fit-move: #3fae74;
   /* The names of the groups of What's new. */
   --cl-new: #ff9a3d;
-  --cl-improved: var(--accent);
+  --cl-improved: #5b9dff;
   /* The text on a strong participation (Hosting, Active), and how much of its colour a tag name has. */
   --role-text: #fff;
   --tag-ink: 62%;
@@ -1471,8 +1473,7 @@ kbd {
   outline: none;
 }
 .newtab-tile:focus-visible .newtab-box,
-.newtab.cards .newtab-tile:focus-visible,
-.newtab-tile:focus-visible .page-pic {
+.newtab.cards .newtab-tile:focus-visible {
   box-shadow: 0 0 0 2px var(--accent);
 }
 /* Cards: with the text of the plugin. */
@@ -1512,17 +1513,110 @@ kbd {
   font-size: 12px;
   line-height: 1.4;
 }
-/* Pages: a small drawing of each (components/PagePicture.tsx). */
-.newtab.pages .newtab-in {
-  width: min(100%, 1040px);
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 20px 14px;
+/* Pages: each page itself, small and live (views/StillPage.tsx), over all of the tab. */
+.newtab.pages {
+  padding: 0;
+  display: block;
 }
-.newtab.pages .newtab-tile {
+.newtab-grid {
+  padding: 14px;
+  display: grid;
+  gap: 14px;
+}
+.newtab-page {
+  position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  text-align: left;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+  color: var(--gc4);
+  box-shadow: 0 1px 2px rgb(0 0 0 / calc(0.3 * var(--sk))), 0 4px 12px rgb(0 0 0 / calc(0.2 * var(--sk)));
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.2s ease;
+}
+.newtab-page:is(:hover, :has(> .newtab-go:focus-visible)) {
+  border-color: var(--g55);
+  color: var(--text);
+}
+.newtab-page:hover {
+  box-shadow: 0 2px 4px rgb(0 0 0 / calc(0.34 * var(--sk))), 0 10px 26px rgb(0 0 0 / calc(0.32 * var(--sk)));
+}
+.newtab-page:has(> .newtab-go:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.newtab-head {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid var(--border-2);
+  background: var(--bar);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.newtab-head svg {
+  flex: none;
+}
+.newtab-head b {
+  font-weight: 600;
+}
+.newtab-head small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.newtab-head .nav-lock {
+  position: static;
+  color: var(--text-dim);
+}
+.newtab-head .cv-lock {
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+.newtab-live {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  contain: strict;
+}
+/* The whole of it is one button. */
+.newtab-page > .newtab-go {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  outline: none;
+}
+/* The page: it is there at once and stands still. */
+.main.still {
+  position: absolute;
+  left: 0;
+  top: 0;
+  flex: none;
+  transform-origin: 0 0;
+  color: var(--text);
+  overflow: hidden;
+}
+.still,
+.still *,
+.still *::before,
+.still *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.still * {
+  scrollbar-width: none;
 }
 .page-pic {
   aspect-ratio: 160 / 100;
@@ -1539,28 +1633,6 @@ kbd {
   width: 100%;
   height: 100%;
 }
-.newtab-tile .page-pic {
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.2s ease;
-}
-.newtab-tile:is(:hover, :focus-visible) .page-pic {
-  border-color: var(--g55);
-}
-.newtab-tile:hover .page-pic {
-  box-shadow: 0 8px 20px rgb(0 0 0 / calc(0.4 * var(--sk)));
-}
-.newtab-name {
-  padding: 0 3px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-@container (max-width: 820px) {
-  .newtab.pages .newtab-in {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
 @container (max-width: 640px) {
   .newtab.icons .newtab-in {
     max-width: 340px;
@@ -1569,16 +1641,10 @@ kbd {
   .newtab.icons .newtab-tile {
     width: 108px;
   }
-  .newtab.pages .newtab-in {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 @container (max-width: 480px) {
   .newtab.cards .newtab-in {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .newtab.pages .newtab-in {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 /* The same as a picture, for the tip of a choice (NewTabPreview): a window with a tab in it, and
@@ -1684,8 +1750,9 @@ kbd {
   width: 58%;
 }
 .newtab-pre-in.pages {
-  grid-template-columns: repeat(3, 1fr);
-  gap: 9px;
+  grid-template-columns: repeat(var(--grid), 1fr);
+  align-content: start;
+  gap: 8px;
 }
 .newtab-pre-in.pages > span {
   min-width: 0;
@@ -4898,7 +4965,7 @@ body.move-drag * {
   --pc: color-mix(in srgb, var(--period) 46%, var(--g23));
   --mc: color-mix(in srgb, var(--migraine) 46%, var(--g23));
   /* As high as the window lets the six weeks be. */
-  height: clamp(52px, calc((100vh / var(--zoom, 1) - 190px) / 6), 96px);
+  height: clamp(52px, calc((var(--win-h, 100vh / var(--zoom, 1)) - 190px) / 6), 96px);
   display: flex;
   align-items: flex-start;
   padding: 6px 8px;
@@ -5080,7 +5147,7 @@ body.move-drag * {
   padding: 0 12px 10px;
 }
 .is-mobile .cy-d {
-  height: clamp(40px, calc((100vh / var(--zoom, 1) - 430px) / 6), 64px);
+  height: clamp(40px, calc((var(--win-h, 100vh / var(--zoom, 1)) - 430px) / 6), 64px);
   padding: 4px 6px;
   border-radius: 8px;
   font-size: 11.5px;
@@ -7318,6 +7385,7 @@ button.cs-card:hover {
   --danger: #ff8f85;
   --ok: #6fe0a8;
   --saving: #ffcf6b;
+  --cl-improved: #8fbcff;
 }
 :root[data-contrast='more'] a {
   color: var(--link-strong);
@@ -7390,6 +7458,7 @@ button.cs-card:hover {
   --danger: #8f1f1f;
   --ok: #1e6b45;
   --saving: #8a5d00;
+  --cl-improved: #2b74c8;
 }
 
 /* Text size (Settings, Appearance; 1.115): four letters that
@@ -7427,4 +7496,116 @@ button.cs-card:hover {
 }
 .set-text .keys kbd + kbd:nth-child(3) {
   margin-left: 6px;
+}
+
+/* The accent (Settings, Appearance; 2.14): two rows of ten dots, the standard one first and the
+   person's own last. */
+.accents {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(10, 20px);
+  gap: 8px 7px;
+}
+.accents .color-dot {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgb(var(--lift) / 0.14);
+}
+/* The picked one: a ring around it, with a little room between them. */
+.accents .color-dot.active {
+  border: 0;
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--gd6);
+}
+/* Under a finger: a row of its own, and a dot takes the touches of all of its place. */
+.accents.touch {
+  flex: 1 1 100%;
+  max-width: 440px;
+  grid-template-columns: repeat(10, 1fr);
+  justify-items: center;
+  gap: 12px 0;
+  padding: 4px 0;
+}
+/* (Smaller where a large text size leaves less room.) */
+.accents.touch .color-dot {
+  width: min(24px, 100% - 5px);
+  height: auto;
+  aspect-ratio: 1;
+}
+.accents.touch .color-dot::after {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
+}
+
+/* A colour of one's own (components/ColorWheel.tsx): the hue on a ring, and in it how strong and
+   how light it is; under them the colour as a number. */
+.color-pop.menu {
+  padding: 14px;
+  gap: 14px;
+  border-radius: 12px;
+}
+.cw-wheel {
+  --band: 20px;
+  position: relative;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  cursor: pointer;
+}
+.cw-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%));
+  mask: radial-gradient(closest-side, transparent calc(100% - var(--band) - 0.5px), #000 calc(100% - var(--band) + 0.5px));
+}
+/* (As large as fits into the ring with a little room at its corners: 1 / √2 of the width there.) */
+.cw-square {
+  position: relative;
+  width: calc((100% - 2 * var(--band)) * 0.665);
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background:
+    linear-gradient(to top, #000, transparent),
+    linear-gradient(to right, #fff, transparent),
+    hsl(var(--hue) 100% 50%);
+}
+.cw-knob {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.35),
+    0 1px 5px rgb(0 0 0 / 0.45);
+}
+.cw-knob:focus-visible {
+  outline-offset: 3px;
+}
+.cw-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cw-now {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgb(var(--lift) / 0.14);
+}
+.cw-foot .field {
+  flex: 1;
+  height: 32px;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
 }

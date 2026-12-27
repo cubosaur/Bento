@@ -10,6 +10,7 @@ import { startItemDrag } from './dragItems';
 import { ItemMenu } from './ItemMenu';
 import { pickedAlone, startMarquee } from '../../lib/marquee';
 import { pageShown, Slot, type PageProps } from '../../lib/plugins';
+import { useStill } from '../../lib/still';
 import { describe } from './repeat';
 import { toast } from '../../lib/signal';
 import { suggestTag } from '../../lib/tagMemory';
@@ -562,7 +563,9 @@ export function WeekView({ start, mobile, go }: PageProps) {
 
   // The + of a widget on the home screen (App.tsx: __bentoOpen): the days show, and the Add line
   // of today takes the text.
+  const still = useStill();
   useEffect(() => {
+    if (still) return;
     const add = () => {
       setTab('days');
       window.setTimeout(() => {
@@ -580,7 +583,7 @@ export function WeekView({ start, mobile, go }: PageProps) {
       window.removeEventListener('bento-add', add);
       window.removeEventListener('bento-note', note);
     };
-  }, []);
+  }, [still]);
 
   // The week of today opens at today (1.47 on a phone, 1.75 everywhere): when
   // the days are longer than their box, today stands at its top and the days before it are a

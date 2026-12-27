@@ -64,7 +64,7 @@ export interface Tag {
   id: string;
   name: string;
   parentId: string | null;
-  /** A key of TAG_COLORS (lib/tags.ts); null: the colour of the tag above it. */
+  /** A key of TAG_COLORS (lib/colors.ts); null: the colour of the tag above it. */
   color: string | null;
   sort: number;
 }

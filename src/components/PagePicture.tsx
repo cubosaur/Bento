@@ -2,8 +2,8 @@ import { Fragment, type ReactNode } from 'react';
 import type { Plugin } from '../lib/plugins';
 import { Icon } from './Icon';
 
-/* A small drawing of the page of a plugin (`picture` of lib/plugins.tsx), 160 x 100: what a new tab
- * shows with "Pages" (views/NewTab.tsx). It is always the same and never has data in it. The parts
+/* A small drawing of the page of a plugin (`picture` of lib/plugins.tsx), 160 x 100: in the tip of
+ * "Pages" in Settings (views/NewTab.tsx). It is always the same and never has data in it. The parts
  * here draw it: few and thick, since it is also shown as small as a stamp. */
 
 const INKS = {

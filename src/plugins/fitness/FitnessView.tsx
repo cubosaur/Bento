@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { addDays, DAY_NAMES, DAY_SHORT, daysBetween, fromIso, mondayOf, todayIso, weekdayOf } from '../../lib/dates';
 import type { PageProps } from '../../lib/plugins';
 import { useSignal } from '../../lib/signal';
+import { useStill } from '../../lib/still';
 import { ConnectForm } from './Connect';
 import { DayCards } from './DayCards';
 import { DayLine } from './DayLine';
@@ -31,12 +32,13 @@ export function FitnessView({ mobile, start, setStart }: PageProps) {
   const day = at >= 0 ? addDays(start, at) : null;
 
   // The page shows, or the window comes back: how it is, the days, and Garmin when it is time.
+  const still = useStill();
   useEffect(() => {
-    void refresh();
+    void refresh(!still);
     const back = () => {
       if (document.visibilityState !== 'visible') return;
       setToday(todayIso());
-      void refresh();
+      void refresh(!still);
     };
     window.addEventListener('focus', back);
     document.addEventListener('visibilitychange', back);
@@ -44,7 +46,7 @@ export function FitnessView({ mobile, start, setStart }: PageProps) {
       window.removeEventListener('focus', back);
       document.removeEventListener('visibilitychange', back);
     };
-  }, []);
+  }, [still]);
 
   // The curves of the day that is open. (Asked for again after a reading: the day goes on.)
   const version = changed.value;

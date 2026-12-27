@@ -64,6 +64,12 @@ export const session = new Signal<Session | null>(null);
 /** While a canvas is open, Undo is about it alone (lib/undo.ts). */
 const stepsOf = (id: string) => `canvas:${id}`;
 session.subscribe(() => undoPlace(session.value ? stepsOf(session.value.id) : ''));
+/** The one that was open last, while it is not locked: a new tab shows it (`lookAt`). */
+let lately: Session | null = null;
+session.subscribe(() => {
+  const s = session.value;
+  if (s) lately = boardOf(s.id)?.locked ? null : s;
+});
 
 export const boardOf = (id: string): Board | undefined => boards.value?.find((b) => b.id === id);
 /** "Untitled" for a canvas without a name. */
@@ -545,6 +551,7 @@ const itemsKey = (id: string) => `canvas:items:${id}`;
 /** The server tells what went from a canvas for 30 days: an older copy cannot be brought up to date. */
 const COPY_DAYS = 25;
 const forgetItems = (id: string): void => {
+  if (lately?.id === id) lately = null;
   copyDelete(itemsKey(id));
   draft(`canvas:${id}`, null);
 };
@@ -562,6 +569,36 @@ interface ItemsOut {
   rev: number;
   items: CanvasElement[];
   gone: string[];
+}
+
+/** The canvas that was opened last on this device, else the one that changed last. */
+export function lastBoard(all = boards.value): Board | undefined {
+  return all?.find((b) => b.id === view.value.last) ?? [...(all ?? [])].sort((a, b) => (a.changedAt < b.changedAt ? 1 : -1))[0];
+}
+
+/** What is on a canvas, for a look at it (a new tab): what this device has of it at once, then what
+ *  the server has, when it is another canvas by now. Never of a locked one. Gives the function that
+ *  ends it. */
+export function lookAt(b: Board, show: (els: CanvasElement[]) => void): () => void {
+  let on = true;
+  /** From the back to the front, the arrows at their ends. */
+  const put = (items: CanvasElement[]) => {
+    const all = new CanvasStore();
+    all.apply(new Map(items.map((el) => [el.id, el])));
+    show(all.all());
+  };
+  void (async () => {
+    // (Changed here a moment ago: those things first.)
+    const mine = lately?.id === b.id && lately.ready.value ? lately.store.all() : null;
+    if (mine) show(mine);
+    const copy = mine ? undefined : await copyGet<ItemsCopy>(itemsKey(b.id));
+    if (!on || boardOf(b.id)?.locked) return;
+    if (copy) put(copy.items);
+    if (waiting.has(b.id) || (copy && copy.at >= Date.parse(b.changedAt))) return;
+    const out = await call<ItemsOut>(`/api/canvas/boards/${b.id}`);
+    if (on && !waiting.has(b.id) && !boardOf(b.id)?.locked) put(out.items);
+  })().catch(() => undefined);
+  return () => void (on = false);
 }
 
 export function openBoard(id: string): void {

@@ -4,16 +4,17 @@ import { fromIso, monthName, monthYear, todayIso } from '../../lib/dates';
 import { later } from '../../lib/later';
 import type { PageProps, Plugin } from '../../lib/plugins';
 import { useSignal } from '../../lib/signal';
+import { useStill } from '../../lib/still';
 import { Picture } from './picture';
 import { watchReminder } from './reminder';
 import { DataCard, LockCard, NearCard, TrackCard } from './settings';
-import { addMonths, lock, month, monthOf, NAME, readState } from './store';
+import { addMonths, lock, month, monthOf, NAME, readState, useMonth } from './store';
 
 const CycleView = later(() => import('./CycleView').then((m) => m.CycleView));
 
 /** After the name in the title: the month that shows ("Health · December 2026"). */
 function CycleTitle({ bar }: PageProps) {
-  const first = useSignal(month);
+  const first = useMonth();
   return <>{bar ? `${monthName(first).slice(0, 3)} ${fromIso(first).getFullYear()}` : monthYear(first)}</>;
 }
 
@@ -32,15 +33,16 @@ function ThisMonth() {
 
 /** At the left: on a phone This month, where another page has This week; else the month. */
 function CycleLead({ bar }: PageProps) {
-  const first = useSignal(month);
+  const first = useMonth();
   return bar ? <ThisMonth /> : <span className="month">{monthYear(first)}</span>;
 }
 
 /** At the right: Lock now, this month (on another one), and the arrows of the month. */
 function CycleHead({ bar }: PageProps) {
   const state = useSignal(lock.state);
-  const first = useSignal(month);
-  if (!state.known || (state.pin && !state.open)) return null;
+  const first = useMonth();
+  const still = useStill();
+  if (!state.known || (state.pin && (!state.open || still))) return null;
   return (
     <>
       {state.pin && (
@@ -48,7 +50,7 @@ function CycleHead({ bar }: PageProps) {
           <Icon name="lock" />
         </button>
       )}
-      {!bar && <ThisMonth />}
+      {!bar && !still && <ThisMonth />}
       <div className="week-nav">
         <button className="icon-btn" aria-label="Earlier month" title="Earlier month (Ctrl+←)" onClick={() => month.set(addMonths(first, -1))}>
           <Icon name="left" />
@@ -64,8 +66,9 @@ function CycleHead({ bar }: PageProps) {
 /** At the end of the tab in the sidebar, whenever Health has a PIN. */
 function CycleMark() {
   const state = useSignal(lock.state);
+  const still = useStill();
   if (!state.pin) return null;
-  if (!state.open)
+  if (!state.open || still)
     return (
       <span className="nav-lock" role="img" aria-label="Locked">
         <Icon name="lock" size={14} />

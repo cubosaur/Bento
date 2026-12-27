@@ -116,12 +116,13 @@ export async function readNow(force = false): Promise<boolean> {
   }
 }
 
-/** The page shows, or the window came back: how it is, the days, then Garmin when it is time. */
-export async function refresh(): Promise<void> {
+/** The page shows, or the window came back: how it is, the days, then Garmin when it is time
+ *  (`read`: not for a page that is only looked at). */
+export async function refresh(read = true): Promise<void> {
   try {
     take(await call<Answer>('/api/fitness/state'));
     if (!loaded.value) await load();
-    void readNow();
+    if (read) void readNow();
   } catch (err) {
     if (!(err instanceof ApiError)) throw err;
     if (!state.value.known) state.set({ ...state.value, known: true, error: err.message });

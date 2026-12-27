@@ -19,6 +19,13 @@ export const zoom = (): number => factor;
 /** Pixels of the window (measured) as pixels of the page (a style, a scroll, a length of the page). */
 export const inPage = (px: number): number => px / factor;
 
+/** The same for what stands in `el`, which may be drawn smaller too (a live page in a new tab:
+ *  lib/still.ts): measured there, as pixels of that page. */
+export const inPageOf = (el: HTMLElement, px: number): number => {
+  const wide = el.getBoundingClientRect().width;
+  return el.offsetWidth && wide ? (px * el.offsetWidth) / wide : inPage(px);
+};
+
 /** Puts the zoom on the page (lib/look.ts). `--zoom` is for app.css: 100vw and 100vh are lengths
  *  of the window, `calc(100vw / var(--zoom))` the width of the window in pixels of the page. */
 export function setZoom(z: number): void {

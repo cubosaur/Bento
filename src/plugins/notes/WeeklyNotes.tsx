@@ -11,6 +11,7 @@ import { localUrls } from './images';
 import { usePicked } from '../../lib/marquee';
 import { asAddress, autoPoint, caretAtOffset, caretOffset, caretTo, highlight, openLink, shift } from './richEdit';
 import { toast, useSignal } from '../../lib/signal';
+import { useStill } from '../../lib/still';
 import { TAG_COLORS } from '../../lib/tags';
 import { remember, undoChoice } from '../../lib/undo';
 import { setWeekNotes } from './useWeek';
@@ -457,8 +458,9 @@ export function WeeklyNotes({ week, body, version, onChange, head }: { week: str
   // notes are on the page or as soon as they come.
   const newCardRef = useRef(newCard);
   newCardRef.current = newCard;
+  const still = useStill();
   useEffect(() => {
-    if (week !== mondayOf(todayIso())) return;
+    if (still || week !== mondayOf(todayIso())) return;
     const take = () => {
       if (!takeNewNote()) return;
       list.current?.scrollTo({ top: 0 });
@@ -467,7 +469,7 @@ export function WeeklyNotes({ week, body, version, onChange, head }: { week: str
     take();
     window.addEventListener('bento-note', take);
     return () => window.removeEventListener('bento-note', take);
-  }, [week]);
+  }, [week, still]);
 
   const removeCards = (ids: string[]) => {
     change({ cards: ref.current.cards.filter((c) => !ids.includes(c.id)) }, 'delete');
@@ -628,8 +630,8 @@ export function WeeklyNotes({ week, body, version, onChange, head }: { week: str
           />
         ))}
       </div>
-      {!TOUCH_DEVICE && <FormatBar />}
-      {TOUCH_DEVICE && <KeysBar />}
+      {!TOUCH_DEVICE && !still && <FormatBar />}
+      {TOUCH_DEVICE && !still && <KeysBar />}
     </div>
     </OutsideNotes.Provider>
   );

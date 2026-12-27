@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { LockPage } from '../../components/PinLock';
+import { LockVeil } from './CanvasStill';
 import { onBack } from '../../lib/android';
 import { keyboardUp, pageAlone } from '../../lib/app';
 import type { PageProps } from '../../lib/plugins';
@@ -82,13 +83,7 @@ function Locked({ board }: { board: Board }) {
     <LockPage
       lock={lock}
       name={nameOf(board)}
-      veil={
-        <div className="cv-veil" aria-hidden="true">
-          {Array.from({ length: 9 }, (_, i) => (
-            <i key={i} />
-          ))}
-        </div>
-      }
+      veil={<LockVeil />}
     />
   );
 }

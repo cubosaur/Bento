@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { addDays, DAY_NAMES, DAY_SHORT, daysBetween, fromIso, monthYear, todayIso, weekdayOf } from '../../lib/dates';
 import type { PageProps } from '../../lib/plugins';
 import { useSignal } from '../../lib/signal';
-import { LockScreen } from './Pin';
+import { useStill } from '../../lib/still';
+import { LockedStill, LockScreen } from './Pin';
 import { prefs } from './prefs';
 import { waiting } from '../../lib/outbox';
 import { blindText, changed, hasText, isBlind, loadWeek, lock, lockNow, readLock, setBlind, setText, shows, textOf, weekLoaded } from './store';
@@ -30,15 +31,17 @@ export function JournalView({ start }: PageProps) {
 
   // The page shows: the journal does not lock by itself while it does (store.ts), and it asks
   // the server how the lock is (another device may have set a PIN).
+  const still = useStill();
   useEffect(() => {
+    if (still) return void readLock().catch(() => undefined);
     shows(true);
     void readLock().catch(() => undefined);
     return () => shows(false);
-  }, []);
+  }, [still]);
 
   // The week: read when the journal is open, and again when the window comes back.
   useEffect(() => {
-    if (!state.open) return;
+    if (!state.open || (still && state.pin)) return;
     void loadWeek(start);
     const back = () => {
       if (document.visibilityState !== 'visible') return;
@@ -51,10 +54,11 @@ export function JournalView({ start }: PageProps) {
       window.removeEventListener('focus', back);
       document.removeEventListener('visibilitychange', back);
     };
-  }, [start, state.open]);
+  }, [start, state.open, state.pin, still]);
 
   // Ctrl+L locks, as the lock in the head of the page does.
   useEffect(() => {
+    if (still) return;
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'l' || !lock.value.pin || !lock.value.open) return;
       e.preventDefault();
@@ -62,7 +66,7 @@ export function JournalView({ start }: PageProps) {
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [still]);
 
   // The text grows with what is written: the page scrolls, not the field.
   const field = useRef<HTMLTextAreaElement>(null);
@@ -90,7 +94,9 @@ export function JournalView({ start }: PageProps) {
   }, [body, day, look.font, look.size, state.open]);
 
   // Before the server said how the lock is, and while it is locked: nothing of the journal.
-  if (!state.known && !blind) return <div className="jr" />;
+  if (!state.known && (!blind || still)) return <div className="jr" />;
+  // In a new tab a journal with a PIN is always locked, and without a connection it says nothing.
+  if (still && state.pin) return <LockedStill />;
   if (state.pin && !state.open && !blind) return <LockScreen />;
 
   const ready = blind || weekLoaded(start);

@@ -4,7 +4,8 @@ import { createPinLock, type PinAnswer } from '../../lib/pinLock';
 import { isAway, onBack, pendingKeys } from '../../lib/outbox';
 import { settled, track, unsaved } from '../../lib/saver';
 import { canSeal, queueSealed } from '../../lib/seal';
-import { Signal, toast } from '../../lib/signal';
+import { Signal, toast, useSignal } from '../../lib/signal';
+import { useStill } from '../../lib/still';
 import { remember } from '../../lib/undo';
 import { prefs } from './prefs';
 
@@ -113,6 +114,11 @@ export function addMonths(first: string, n: number): string {
 }
 /** The month that shows (its first day): the page, its title and its arrows share it. */
 export const month = new Signal(monthOf(todayIso()));
+/** The month that shows. In a new tab this month: another tab may show another one. */
+export function useMonth(): string {
+  const now = useSignal(month);
+  return useStill() ? monthOf(todayIso()) : now;
+}
 
 // ---------- the days ----------
 

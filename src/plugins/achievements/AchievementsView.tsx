@@ -9,6 +9,7 @@ import { monthYear } from '../../lib/dates';
 import { usePicked } from '../../lib/marquee';
 import { AutoText, NotesTools, useNotes } from '../../lib/notes';
 import { toast } from '../../lib/signal';
+import { STILL_MOST, useStill } from '../../lib/still';
 import { useTagsOn } from '../../lib/tags';
 import { undoChoice } from '../../lib/undo';
 
@@ -22,7 +23,8 @@ export function AchievementsView() {
   /** The menu of a note (a right click on its card, or a finger held on it), and the note it is for. */
   const menu = useMenuAt();
   const menuNote = useRef<string | null>(null);
-  const shown = list.visible();
+  const visible = list.visible();
+  const shown = useStill() ? visible.slice(0, STILL_MOST) : visible;
   let month = '';
   const asked = menu.at ? notes.find((n) => n.id === menuNote.current) : undefined;
 

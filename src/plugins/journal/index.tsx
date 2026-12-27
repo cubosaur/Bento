@@ -2,6 +2,7 @@ import { Icon } from '../../components/Icon';
 import { later } from '../../lib/later';
 import type { Plugin } from '../../lib/plugins';
 import { useSignal } from '../../lib/signal';
+import { useStill } from '../../lib/still';
 import { PinFlow, pinFlow } from './Pin';
 import { Picture } from './picture';
 import { watchReminder } from './reminder';
@@ -13,7 +14,8 @@ const JournalView = later(() => import('./JournalView').then((m) => m.JournalVie
 /** In the head of the page, while a PIN is set and the journal is open: lock it now. */
 function JournalHead() {
   const state = useSignal(lock);
-  if (!state.pin || !state.open) return null;
+  const still = useStill();
+  if (!state.pin || !state.open || still) return null;
   return (
     <button className="icon-btn" aria-label="Lock now" title="Lock now (Ctrl+L)" onClick={lockNow}>
       <Icon name="lock" />
@@ -25,8 +27,9 @@ function JournalHead() {
  *  that locks it from any page while open. */
 function JournalMark() {
   const state = useSignal(lock);
+  const still = useStill();
   if (!state.pin) return null;
-  if (!state.open)
+  if (!state.open || still)
     return (
       <span className="nav-lock" role="img" aria-label="Locked">
         <Icon name="lock" size={14} />

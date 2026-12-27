@@ -133,6 +133,28 @@ export function PinBox({ lock, onPin }: { lock: { state: Signal<LockState> | Sig
   );
 }
 
+/** The locked page as a new tab shows it (lib/still.ts): nothing listens and nothing is asked. */
+export function LockStill({ name, veil }: { name: string; veil: ReactNode }) {
+  return (
+    <div className="jr-lock">
+      {veil}
+      <div className="jr-lock-card panel">
+        <span className="jr-lock-ic">
+          <Icon name="lock" size={24} />
+        </span>
+        <b className="jr-lock-t">{name} is locked</b>
+        <div className="pin">
+          <div className="pin-dots">
+            {[0, 1, 2, 3].map((i) => (
+              <i key={i} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** The locked page of a plugin: `veil` is what stands behind the panel, made up (nothing of the
  *  data is in the page while it is locked). `name`: what is locked, when it is not all of the
  *  plugin (one canvas). */

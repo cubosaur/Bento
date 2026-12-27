@@ -65,8 +65,12 @@ export interface Plugin {
   /** Who made it. */
   author: string;
   page: ComponentType<PageProps>;
-  /** A small drawing of its page, without any data: what a new tab shows with "Pages" (the inside of
-   *  an svg of 160 x 100, made of the parts of components/PagePicture.tsx). None: its icon. */
+  /** A new tab with "Pages" shows the page itself, small and live (lib/still.ts: what a page has to
+   *  mind there). For a page that opens on a list: the thing that was open last in its place
+   *  (without the first line of the page), and where a click on it goes (`place`). */
+  still?: { page: ComponentType<PageProps>; place: () => unknown };
+  /** A small drawing of its page, without any data (the inside of an svg of 160 x 100, made of the
+   *  parts of components/PagePicture.tsx): the tip of "Pages" in Settings. None: its icon. */
   picture?: ComponentType;
   /** Its page is the page of a week: the title says which, and the head has the arrows. A
    *  signal: only while it is true (the meeting notes, while they are grouped by week). */
@@ -136,6 +140,15 @@ export interface Listed {
   list: Plugin[];
   /** The ones that are on. */
   shown: Plugin[];
+}
+
+/** (For a page whose `byWeek` is no signal.) */
+const NEVER = new Signal(false);
+/** Its page is the page of a week now. */
+export function useByWeek(p: Plugin | null | undefined): boolean {
+  const weekly = p?.byWeek;
+  const now = useSignal(weekly instanceof Signal ? weekly : NEVER);
+  return weekly instanceof Signal ? now : !!weekly;
 }
 
 let memo: { prefs: PluginPrefs; all: Plugin[]; out: Listed } | null = null;

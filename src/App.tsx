@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { Icon } from './components/Icon';
+import { PageLine, WeekArrows } from './components/PageLine';
 import { CloseWarning, DesktopPrompt, onTitleBarMouseDown, SaveDot, Toasts, UpdatePopup, WhatsNew, WindowButtons } from './components/Panels';
 import { ApiError } from './lib/api';
 import { android, onBackHome } from './lib/android';
@@ -7,12 +8,12 @@ import { widgetBooted } from './lib/widget';
 import { keyboardUp, pageAlone, TOUCH_DEVICE, useMedia, useMobile } from './lib/app';
 import { bootAgain, bootFromServer, hadCopy } from './lib/boot';
 import { desktop } from './lib/desktop';
-import { addDays, mondayOf, monthYear, todayIso, weekNumber } from './lib/dates';
+import { addDays, mondayOf, todayIso, weekNumber } from './lib/dates';
 import { later, warmParts } from './lib/later';
 import { stepTextSize } from './lib/look';
-import { plugins, shownPage, Slot, usePlugins, type PageProps } from './lib/plugins';
+import { plugins, shownPage, Slot, useByWeek, usePlugins, type PageProps } from './lib/plugins';
 import { setSidebarPin, sidebarPin } from './lib/sidebar';
-import { Signal, toast, useSignal } from './lib/signal';
+import { toast, useSignal } from './lib/signal';
 import { splashDone, splashStep, splashUnderBar } from './lib/splash';
 import { startTabDrag, tabBox } from './lib/tabDrag';
 import { activeTab, addEmpty, addTabs, EMPTY, hasTabs, newTab, nowSays, patchTab, strip, viewInWindow } from './lib/tabs';
@@ -26,8 +27,6 @@ const SettingsView = later(() => import('./views/SettingsView').then((m) => m.Se
 
 /** The page that shows: the id of a plugin (lib/plugins.tsx: each tab is one), or Settings. */
 const SETTINGS = 'settings';
-/** (For a page whose `byWeek` is no signal.) */
-const NEVER = new Signal(false);
 /** The lines of the loading screen while the week comes (lib/splash.ts). */
 const WEEK_LINES = ['Loading your week…', 'Fetching your tasks…', 'Fetching the weekly notes…', 'Reading your calendar…', 'Almost there…'];
 
@@ -71,9 +70,7 @@ export function App() {
    *  when the server answered (or could not be reached). */
   const [booted, setBooted] = useState(hadCopy);
   /** The page of a week (lib/plugins.tsx: byWeek): its title says which, and the head has the arrows. */
-  const weekly = page?.byWeek;
-  const weeklyNow = useSignal(weekly instanceof Signal ? weekly : NEVER);
-  const byWeek = weekly instanceof Signal ? weeklyNow : !!weekly;
+  const byWeek = useByWeek(page);
   /** The page of a plugin that the loading screen waits for said that it shows. */
   const pageShows = useSignal(shownPage);
   /** The week of today. A window that stays open (in the tray) sees the week change. */
@@ -84,8 +81,9 @@ export function App() {
   /** By this many weeks. (Asked of the tab as it is then: the keys and the swipe listen for long.) */
   const stepWeek = (by: number) => setStart(addDays(activeTab().start ?? mondayOf(todayIso()), by * 7));
 
-  const setView = (v: string) => {
-    patchTab({ view: v });
+  /** `place`: where in the page (lib/plugins.tsx), from the small page of a new tab. */
+  const setView = (v: string, place?: unknown) => {
+    patchTab(place === undefined ? { view: v } : { view: v, place });
     setNavOpen(false);
   };
   /** The same in a tab of its own (the Windows app). */
@@ -378,18 +376,7 @@ export function App() {
       <Icon name="today" />
     </button>
   );
-  const arrows = byWeek && (
-    <div className="week-nav">
-      <button className="icon-btn" aria-label="Earlier week" title="Earlier week (Ctrl+←)" onClick={() => setStart(addDays(start, -7))}>
-        <Icon name="left" />
-      </button>
-      <button className="icon-btn" aria-label="Later week" title="Later week (Ctrl+→)" onClick={() => setStart(addDays(start, 7))}>
-        <Icon name="right" />
-      </button>
-    </div>
-  );
-  /** The page has its own first line, with room for the arrows at its right. */
-  const ownLine = !!page?.ownLine && !mobile;
+  const arrows = byWeek && <WeekArrows start={start} setStart={setStart} />;
 
   return (
     <div className={`app${mobile ? ' is-mobile' : ''}${bar ? ' has-bar' : ''}${typing ? ' kb-up' : ''}${alone ? ' page-alone' : ''}`}>
@@ -470,36 +457,15 @@ export function App() {
         </aside>
 
         <main className="main" ref={main}>
-          {/* The first line of a page that goes by the week or the month, or has buttons: the
-              month (or what the page puts there), and at the right end the buttons and the arrows,
-              at the same place on every page. A page without any has no line (app.css). */}
           {!bar && (
-            <header className={`page-line${ownLine ? ' own' : ''}`}>
-              {!ownLine && (
-                <span className="page-line-lead">
-                  {Lead ? (
-                    <Lead {...pageProps} />
-                  ) : byWeek ? (
-                    <span className="month">{monthYear(start)}</span>
-                  ) : (
-                    Title && (
-                      <span className="month">
-                        <Title {...pageProps} inTab />
-                      </span>
-                    )
-                  )}
-                </span>
-              )}
-              <span className="page-line-end">
-                {Head && <Head {...pageProps} />}
-                {thisWeekButton}
-                {arrows}
-              </span>
-            </header>
+            <PageLine page={page} byWeek={byWeek} props={pageProps}>
+              {thisWeekButton}
+              {arrows}
+            </PageLine>
           )}
 
           {/* The page of the plugin whose tab is open, Settings, or the pages to pick from. */}
-          {empty ? <NewTab key={tab.id} go={setView} onMenu={(id, at) => setNavMenu({ id, ...at })} /> : Page ? <Page key={`${tab.id}:${view}`} {...pageProps} /> : <SettingsView mobile={mobile} onWhatsNew={() => setShowNews(true)} />}
+          {empty ? <NewTab key={tab.id} mobile={mobile} start={start} go={setView} onMenu={(id, at) => setNavMenu({ id, ...at })} /> : Page ? <Page key={`${tab.id}:${view}`} {...pageProps} /> : <SettingsView mobile={mobile} onWhatsNew={() => setShowNews(true)} />}
         </main>
       </div>
 
