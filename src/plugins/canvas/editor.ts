@@ -63,7 +63,7 @@ import { exitElements, glideFrames, glideFrom, markFresh, type Was } from './mot
 import { DEFAULT_FONT, fontsVersion, loadFont } from './fonts';
 import { ImageInserter, linksIn } from './images';
 import { widthsOf } from '../../../shared/canvas/palette';
-import { boxProps, fitFrames, frameAt, holdsFor, membersOf, pull, rebase, settle, type Hold } from '../../../shared/canvas/frames';
+import { boxProps, carried, carry, carryOf, fitBox, fitFrames, membersOf, rebase, settle, takenBy, type Carry } from '../../../shared/canvas/frames';
 import { cornerDeg } from './cursors';
 import { keepPlace, placeOf } from './prefs';
 
@@ -90,15 +90,11 @@ type Gesture =
       dup: boolean;
       sx: number;
       sy: number;
-      /** Frames that hold on to dragged elements of them (frames.ts). */
-      holds: Hold[];
-      /** Frames that move in this drag (with their elements). */
-      frames: Set<string>;
-      /** Pointer speed (px on the screen per ms, smoothed) and the last pointer sample. */
-      speed: number;
-      last: { x: number; y: number; t: number };
+      /** The frames around what is dragged (frames.ts). */
+      carry: Carry;
     }
-  | { kind: 'resize'; handle: Handle; box: Rect; orig: Map<string, CanvasElement>; keepAspect: boolean; single?: CanvasElement }
+  /** `off`: from the edge that is dragged to the pointer, at the start. */
+  | { kind: 'resize'; handle: Handle; box: Rect; orig: Map<string, CanvasElement>; keepAspect: boolean; single?: CanvasElement; start: Point; off: Point; moved: boolean }
   | { kind: 'rotate'; c: Point; a0: number; orig: Map<string, CanvasElement>; single?: CanvasElement; dir0: number }
   | { kind: 'marquee'; start: Point; base: Set<string>; sx: number; sy: number }
   | { kind: 'create'; tool: 'rect' | 'ellipse' | 'frame'; start: Point }
@@ -107,6 +103,9 @@ type Gesture =
   | { kind: 'pen'; points: number[] }
   | { kind: 'erase'; last: Point }
   | { kind: 'crop'; handle: Handle | 'move'; start: Point; orig: Rect };
+
+/** The border of a frame touches what it goes over by more than this (px on the screen). */
+const FRAME_TOUCH_PX = 3;
 
 export interface Draft {
   kind: 'rect' | 'ellipse' | 'frame' | 'arrow' | 'pen';
@@ -173,8 +172,10 @@ export class Editor {
   /** While elements that are in no frame are dragged: the frame they go into when they are
    *  released here (it shows a light edge). */
   readonly frameTarget = new Signal<string | null>(null);
-  /** Frames that a person resizes now: their box follows the pointer, not a spring. */
-  readonly rigidFrames = new Signal<ReadonlySet<string>>(new Set());
+  /** Frames whose box follows the pointer now: the ones that are resized, and the ones that stretch
+   *  with what is dragged. The word says what the box goes by: with another word (a picture came into
+   *  it) the box goes there on a quick spring, with the same it follows at once (elements.tsx). */
+  readonly following = new Signal<ReadonlyMap<string, string>>(new Map());
   /** Texts (store snapshots) whose size was checked, for the fonts of fittedFonts (refitTexts). */
   private fitted = new WeakSet<CanvasElement>();
   private fittedFonts = -1;
@@ -540,28 +541,16 @@ export class Editor {
 
     const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle as Handle | undefined;
     if (handle && this.tool.value === 'select') {
-      const sel = this.selected().filter((el) => !el.locked);
-      const box = union(sel.map(bounds));
-      if (!box || sel.length === 0) return;
-      const onlyFree = sel.every((el) => el.type === 'shape' || el.type === 'frame' || (el.type === 'text' && handle.length === 1));
-      // Sticky notes stay square: they only scale the same in x and y.
-      const square = sel.some((el) => el.type === 'sticky');
-      // One rotated element: the handles are on its rotated box. In a selection of more
-      // elements, rotated ones can only scale the same in x and y.
-      const single = sel.length === 1 && sel[0]!.r ? sel[0] : undefined;
-      const rotated = !single && sel.some((el) => !!el.r);
-      // A resized frame follows the pointer (no spring); when released, it fits its elements.
-      const frames = sel.filter((el) => el.type === 'frame').map((el) => el.id);
-      if (frames.length) this.rigidFrames.set(new Set(frames));
-      this.session.beginGesture();
-      this.startGesture(e, {
-        kind: 'resize',
-        handle,
-        box,
-        orig: new Map(sel.map((el) => [el.id, el])),
-        keepAspect: rotated || square || (onlyFree ? e.shiftKey : !e.shiftKey),
-        single,
-      });
+      this.startResize(e, handle, this.selected().filter((el) => !el.locked), world);
+      return;
+    }
+
+    // The border of a frame resizes it, picked or not. (A finger there moves the view.)
+    const border = target.closest<HTMLElement>('[data-frame-edge]');
+    const frame = border && this.tool.value === 'select' && !this.byTouch && !e.shiftKey ? this.session.store.get(border.dataset.frame!) : undefined;
+    if (border && frame && !frame.locked) {
+      this.setSelection([frame.id]);
+      this.startResize(e, border.dataset.frameEdge as Handle, [frame], world);
       return;
     }
 
@@ -619,6 +608,34 @@ export class Editor {
       this.eraseAlong(world, world);
     }
   };
+
+  private startResize(e: React.PointerEvent, handle: Handle, sel: CanvasElement[], world: Point): void {
+    const box = union(sel.map(bounds));
+    if (!box || sel.length === 0) return;
+    const onlyFree = sel.every((el) => el.type === 'shape' || el.type === 'frame' || (el.type === 'text' && handle.length === 1));
+    // Sticky notes stay square: they only scale the same in x and y.
+    const square = sel.some((el) => el.type === 'sticky');
+    // One rotated element: the handles are on its rotated box. In a selection of more
+    // elements, rotated ones can only scale the same in x and y.
+    const single = sel.length === 1 && sel[0]!.r ? sel[0] : undefined;
+    const rotated = !single && sel.some((el) => !!el.r);
+    // A resized frame follows the pointer (no spring).
+    const frames = sel.filter((el) => el.type === 'frame').map((el) => el.id);
+    if (frames.length) this.following.set(new Map(frames.map((id) => [id, ''])));
+    const at = (side: string, back: string, p: number, from: number, size: number) => (handle.includes(side) ? p - from - size : handle.includes(back) ? p - from : 0);
+    this.session.beginGesture();
+    this.startGesture(e, {
+      kind: 'resize',
+      handle,
+      box,
+      orig: new Map(sel.map((el) => [el.id, el])),
+      keepAspect: rotated || square || (onlyFree ? e.shiftKey : !e.shiftKey),
+      single,
+      start: world,
+      off: single ? { x: 0, y: 0 } : { x: at('e', 'w', world.x, box.x, box.w), y: at('s', 'n', world.y, box.y, box.h) },
+      moved: false,
+    });
+  }
 
   // ---------------------------------------------------------------- fingers
 
@@ -700,6 +717,7 @@ export class Editor {
     this.gesture = null;
     this.panning.set(false);
     this.applyMove.cancel();
+    window.clearTimeout(this.carryTimer);
     this.applyResize.cancel();
     this.applyRotate.cancel();
     this.moveArrowEnd.cancel();
@@ -708,7 +726,7 @@ export class Editor {
     this.rotating.set(null);
     this.bindTarget.set(null);
     this.frameTarget.set(null);
-    this.rigidFrames.set(new Set());
+    this.following.set(new Map());
     if (g?.kind === 'erase') this.cancelErase();
     if (g && ['move', 'resize', 'rotate', 'arrowEnd'].includes(g.kind)) this.session.cancelGesture();
   }
@@ -743,10 +761,8 @@ export class Editor {
     const all = this.session.store.all();
     const ids = new Set(this.selection.value);
     // Frames carry the elements in them.
-    const frames = new Set<string>();
     for (const id of [...ids]) {
       if (this.session.store.get(id)?.type !== 'frame') continue;
-      frames.add(id);
       for (const c of membersOf(all, id)) ids.add(c.id);
     }
     const orig = new Map<string, CanvasElement>();
@@ -757,38 +773,7 @@ export class Editor {
     if (orig.size === 0) return;
     this.session.beginGesture();
     const s = this.clientToScreen(e.clientX, e.clientY);
-    const holds = holdsFor(all, new Set(orig.keys()));
-    this.startGesture(e, { kind: 'move', start: world, orig, moved: false, dup, sx: s.x, sy: s.y, holds, frames, speed: 0, last: { x: s.x, y: s.y, t: performance.now() } });
-  }
-
-  /** Frames while elements are dragged (frames.ts): a frame holds on to its elements that go a
-   *  little out of it and grows; when they go far or fast, it lets them go and gets its old box
-   *  again. Patches for the frames, in the same step as the move. */
-  private holdPatches(g: Extract<Gesture, { kind: 'move' }>, dx: number, dy: number): Map<string, Partial<CanvasElement>> {
-    const out = new Map<string, Partial<CanvasElement>>();
-    const z = this.camera.value.z;
-    for (const h of g.holds) {
-      if (h.free) continue;
-      const p = pull(h, dx, dy, z, g.speed);
-      if (p.letGo) h.free = true;
-      out.set(h.id, boxProps(h.base, p.letGo ? h.rest : p.box));
-    }
-    return out;
-  }
-
-  /** While elements that are in no frame (or that a frame let go) are dragged: the frame under
-   *  their centre, that they go into when they are released. */
-  private dropFrame(g: Extract<Gesture, { kind: 'move' }>): string | null {
-    const held = new Set<string>();
-    for (const h of g.holds) if (!h.free) for (const id of h.ids) held.add(id);
-    const boxes: Rect[] = [];
-    for (const [id, el] of g.orig) {
-      if (el.type === 'frame' || held.has(id) || (el.frame && g.frames.has(el.frame))) continue;
-      const now = this.session.store.get(id);
-      if (now) boxes.push(bounds(now));
-    }
-    const box = union(boxes);
-    return box ? (frameAt(this.session.store.all(), center(box), g.frames)?.id ?? null) : null;
+    this.startGesture(e, { kind: 'move', start: world, orig, moved: false, dup, sx: s.x, sy: s.y, carry: carryOf(all, new Set(orig.keys())) });
   }
 
   /** Frames after a change of these elements (frames.ts settle), in the same undo step as the
@@ -798,14 +783,25 @@ export class Editor {
     if (p.size) patchElements(this.session, p, quiet);
   }
 
+  /** What is dragged, and the frames around it (frames.ts, Carry), in the same step. */
   private applyMove = rafThrottle((g: Extract<Gesture, { kind: 'move' }>, dx: number, dy: number) => {
-    const patches = this.holdPatches(g, dx, dy);
+    const { patches, wait } = carry(g.carry, dx, dy, this.camera.value.z, performance.now());
     for (const [id, el] of g.orig) patches.set(id, movedProps(el, dx, dy));
+    const has = new Map<string, string>();
+    for (const { at } of g.carry.groups) if (at) has.set(at, 'drag');
+    if (has.size !== this.following.value.size || [...has.keys()].some((id) => !this.following.value.has(id))) this.following.set(has);
+    // The frame it comes into from elsewhere is lit.
+    this.frameTarget.set(g.carry.groups.map((c) => c.over?.id ?? c.at).find((id, i) => id && id !== g.carry.groups[i]!.home) ?? null);
     patchElements(this.session, patches);
+    // A pointer that rests over a frame sends nothing more.
+    window.clearTimeout(this.carryTimer);
+    if (wait !== null) this.carryTimer = window.setTimeout(() => this.gesture === g && this.applyMove(g, dx, dy), wait);
   });
+  private carryTimer = 0;
 
-  private applyResize = rafThrottle((g: Extract<Gesture, { kind: 'resize' }>, p: Point) => {
-    if (g.single) return this.resizeRotated(g, g.single, p);
+  private applyResize = rafThrottle((g: Extract<Gesture, { kind: 'resize' }>, at: Point) => {
+    if (g.single) return this.resizeRotated(g, g.single, at);
+    const p = { x: at.x - g.off.x, y: at.y - g.off.y };
     const b = g.box;
     const h = g.handle;
     // Anchor: the opposite side or corner.
@@ -826,6 +822,13 @@ export class Editor {
       if (el.type === 'text' && h.length === 1 && (h === 'e' || h === 'w') && !g.keepAspect) {
         // Side handle of a text: change the width, the text wraps.
         patches.set(id, { x: np.x, w: np.w, autoW: false, size: (el as TextElement).size } as Partial<TextElement>);
+      } else if (el.type === 'frame' && g.orig.size === 1) {
+        // A frame shows at once what it takes in: its border goes around what it touches.
+        const base = { x: np.x!, y: np.y!, w: np.w!, h: np.h! };
+        const has = takenBy(this.session.store.all(), id, base, FRAME_TOUCH_PX / this.camera.value.z);
+        patches.set(id, boxProps(base, fitBox(base, has.map(bounds))));
+        const word = has.map((x) => x.id).sort().join();
+        if (this.following.value.get(id) !== word) this.following.set(new Map([[id, word]]));
       } else patches.set(id, np);
     }
     patchElements(this.session, patches);
@@ -913,27 +916,22 @@ export class Editor {
         break;
       case 'move': {
         const s = this.clientToScreen(e.clientX, e.clientY);
-        // Pointer speed, smoothed: a fast drag out of a frame lets go of it.
-        const now = performance.now();
-        const dt = Math.max(1, now - g.last.t);
-        g.speed = g.speed * 0.4 + (Math.hypot(s.x - g.last.x, s.y - g.last.y) / dt) * 0.6;
-        g.last = { x: s.x, y: s.y, t: now };
         if (!g.moved && Math.hypot(s.x - g.sx, s.y - g.sy) < (this.byTouch ? TAP_PX : 3)) return;
         if (!g.moved && g.dup) {
           // Alt + drag: move a copy, the original stays. The copies are in no frame yet.
           const copies = cloneElements(this.session, [...g.orig.values()], 0, 0);
           addElements(this.session, copies);
           g.orig = new Map(copies.map((c) => [c.id, c]));
-          g.holds = [];
-          g.frames = new Set(copies.filter((c) => c.type === 'frame').map((c) => c.id));
+          g.carry = carryOf(this.session.store.all(), new Set(copies.map((c) => c.id)));
           this.selection.set(new Set(copies.map((c) => c.id)));
         }
         g.moved = true;
         this.applyMove(g, world.x - g.start.x, world.y - g.start.y);
-        this.frameTarget.set(this.dropFrame(g));
         break;
       }
       case 'resize':
+        if (!g.moved && Math.hypot(world.x - g.start.x, world.y - g.start.y) * this.camera.value.z < 3) break;
+        g.moved = true;
         this.applyResize(g, world);
         break;
       case 'rotate':
@@ -1063,15 +1061,16 @@ export class Editor {
     const world = this.clientToWorld(e.clientX, e.clientY);
     switch (g.kind) {
       case 'move':
+        window.clearTimeout(this.carryTimer);
         this.applyMove.flush();
+        window.clearTimeout(this.carryTimer);
         this.frameTarget.set(null);
         if (g.moved) {
-          // Released: elements go into the frame under them (or stay in the frame that held
-          // them), and the frames fit their elements. Not the elements that move with their frame.
-          const leave = new Set(g.holds.filter((h) => h.free).flatMap((h) => h.ids));
-          const ids = [...g.orig.values()].filter((el) => el.type !== 'frame' && !(el.frame && g.frames.has(el.frame))).map((el) => el.id);
-          this.settleFrames(ids, { leave });
+          // Released: elements go into the frame that has them, else into the one under each, and
+          // the frames fit their elements. Not the elements that move with their frame.
+          this.settleFrames(g.carry.groups.flatMap((c) => c.ids), carried(g.carry));
         }
+        this.following.set(new Map());
         this.session.endGesture();
         if (!g.moved && !e.shiftKey) {
           if (this.byTouch && this.downAt && this.isDouble(this.downAt)) this.openAt(this.downTarget, world);
@@ -1086,14 +1085,21 @@ export class Editor {
         break;
       case 'resize': {
         this.applyResize.flush();
+        // Only a click: nothing changes.
+        if (!g.moved) {
+          this.following.set(new Map());
+          this.session.cancelGesture();
+          break;
+        }
         // A frame: its new box is its base, its elements are what is in it now. Then the
         // frames fit their elements (on a spring).
-        this.rigidFrames.set(new Set());
+        const touch = FRAME_TOUCH_PX / this.camera.value.z;
         for (const el of g.orig.values()) {
           if (el.type !== 'frame') continue;
-          const p = rebase(this.session.store.all(), el.id);
+          const p = rebase(this.session.store.all(), el.id, touch);
           if (p.size) patchElements(this.session, p);
         }
+        this.following.set(new Map());
         this.settleFrames([...g.orig.values()].filter((el) => el.type !== 'frame').map((el) => el.id));
         this.session.endGesture();
         break;
@@ -1267,8 +1273,8 @@ export class Editor {
       const el: FrameElement = { id, type: 'frame', ...r, z: 'a0', name: `Frame ${n}`, color: this.frameColor };
       this.session.beginGesture(true);
       addElements(this.session, [el]);
-      // The elements in no frame under the new frame go into it.
-      const p = rebase(this.session.store.all(), id);
+      // The elements in no frame that it is drawn around, or that its border touches, go into it.
+      const p = rebase(this.session.store.all(), id, FRAME_TOUCH_PX / z);
       if (p.size) patchElements(this.session, p);
       this.startEditing(id);
     } else {

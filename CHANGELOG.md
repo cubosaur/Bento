@@ -2,14 +2,17 @@
 
 One section for each day, newest first. Each change shows the version it came with (for example `2.0`), the newest version first. Labels: `NEW` a new feature, `IMPROVED` a feature that works better, `FIXED` a problem that is gone. Each line is short: what changed, in a few plain words. A change only for the desktop or only for Android says so after its version (`Desktop`, `Android`).
 
-## 27 December 2026 - Version 2.15
+## 27 December 2026 - Version 2.16
 
 `NEW`
+- `2.16` `Desktop` **Drag the border of a frame on a canvas to resize it.** It goes around every picture that it touches.
 - `2.15` `Desktop` **A new tab shows your pages as they are now.** Pick Pages in Settings, Appearance. What has a PIN stays locked there.
 - `2.15` `Desktop` **Pages grid: 2×2, 3×3 or 4×4.** So many pages fill the new tab.
 - `2.14` **Pick the accent colour of Bento.** One of the colours of your tags, or your own from a colour wheel: Settings, Appearance.
 
 `IMPROVED`
+- `2.16` **A frame keeps up with a picture you move, however fast.** It lets go once the picture is well outside, and has it again when it comes back.
+- `2.16` **Text, shapes, arrows and notes on a canvas stand on top of pictures.** Bring to front and Send to back still change that.
 - `2.13` `Desktop` **"Use Bento on my other devices" is safer.** No other program on your PC can stop it.
 
 ## 26 December 2026 - Version 2.12

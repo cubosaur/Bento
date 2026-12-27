@@ -4,7 +4,7 @@ import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import type { ArrowElement, ArrowEnd, CanvasElement, FrameElement, ImageElement, PenElement, TextElement } from '../../../shared/canvas/model';
 import { randomId } from './util';
 import { settle } from '../../../shared/canvas/frames';
-import { arrowEnds, bounds, localToWorld, normDeg, rotateAround, union, type Point, type Rect } from '../../../shared/canvas/geometry';
+import { arrowEnds, bounds, layered, localToWorld, normDeg, rotateAround, union, type Point, type Rect } from '../../../shared/canvas/geometry';
 import type { Session } from './doc';
 
 export function newId(): string {
@@ -86,7 +86,7 @@ export function selectionBounds(session: Session, ids: Iterable<string>): Rect |
 export function bringToFront(session: Session, ids: Set<string>): void {
   const els = session.store.all().filter((e) => ids.has(e.id) && e.type !== 'frame');
   const keys = topKeys(session, els.length);
-  patchElements(session, new Map(els.map((e, i) => [e.id, { z: keys[i] }])));
+  patchElements(session, new Map(els.map((e, i) => [e.id, { z: keys[i], ...layered(e, 'over') }])));
 }
 
 export function sendToBack(session: Session, ids: Set<string>): void {
@@ -94,7 +94,7 @@ export function sendToBack(session: Session, ids: Set<string>): void {
   let min: string | null = null;
   for (const e of session.store.all()) if (e.type !== 'frame' && !ids.has(e.id) && (min === null || e.z < min)) min = e.z;
   const keys = generateNKeysBetween(null, min, els.length);
-  patchElements(session, new Map(els.map((e, i) => [e.id, { z: keys[i] }])));
+  patchElements(session, new Map(els.map((e, i) => [e.id, { z: keys[i], ...layered(e, 'under') }])));
 }
 
 // ---------------------------------------------------------------- copy

@@ -4,7 +4,7 @@
 
 import { generateKeyBetween } from 'fractional-indexing';
 import { baseOf, fitFrames, frameAt, framePad } from '../shared/canvas/frames';
-import { arrowEnds, backToFront, bounds, contains, movedProps, union, type Point, type Rect } from '../shared/canvas/geometry';
+import { arrowEnds, backToFront, bounds, contains, layered, movedProps, union, type Point, type Rect } from '../shared/canvas/geometry';
 import { LINK_H, LINK_W, nameOfUrl, type CanvasElement, type FrameElement, type ImageElement } from '../shared/canvas/model';
 import { INK_KEYS, STICKY_KEYS } from '../shared/canvas/palette';
 import { asRead, besidePlace, freePlace, heaps, inRows, makeRoom, meets, rowsWidth, type Side, type Size } from '../shared/canvas/place';
@@ -90,18 +90,22 @@ export class Sheet {
   }
   /** In front of everything. */
   top(): string {
-    const last = this.all().at(-1);
-    if (!last || last.type === 'frame') return generateKeyBetween(null, null);
+    const last = this.keys().at(-1);
+    if (!last) return generateKeyBetween(null, null);
     try {
-      return generateKeyBetween(last.z, null);
+      return generateKeyBetween(last, null);
     } catch {
       // (A key of another make: any longer one is after it.)
-      return `${last.z}V`;
+      return `${last}V`;
     }
   }
   bottom(): string {
-    const first = this.all().find((el) => el.type !== 'frame');
-    return generateKeyBetween(null, first?.z ?? null);
+    const [first] = this.keys();
+    return generateKeyBetween(null, first ?? null);
+  }
+  /** The `z` of all things, from the lowest (things of two layers stand in another order: geometry.ts). */
+  private keys(): string[] {
+    return this.all().filter((el) => el.type !== 'frame').map((el) => el.z).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
   }
   frames(): FrameElement[] {
     return this.all().filter((el): el is FrameElement => el.type === 'frame');
@@ -644,7 +648,7 @@ async function changeCanvas(bento: Bento, args: Args): Promise<Content[]> {
     const layer = oneOf(c, 'layer', ['front', 'back']);
     if (layer) {
       const list = els.filter((el) => el.type !== 'frame').sort(backToFront);
-      for (const el of layer === 'front' ? list : list.reverse()) s.patch(el.id, { z: layer === 'front' ? s.top() : s.bottom() });
+      for (const el of layer === 'front' ? list : list.reverse()) s.patch(el.id, { z: layer === 'front' ? s.top() : s.bottom(), ...layered(el, layer === 'front' ? 'over' : 'under') });
       did.push(layer === 'front' ? 'in front of everything' : 'behind everything');
     }
     if (has(c, 'group')) {

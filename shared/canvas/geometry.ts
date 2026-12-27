@@ -331,10 +331,21 @@ export function inShape(el: ShapeElement, p: Point): boolean {
 
 // ------------------------------------------------------------------ order, move
 
-/** From the back to the front: frames always below the other elements. */
+/** Frames are at the back, then pictures, then what is written and drawn on them: whatever was added
+ *  last. What the person put in front or behind goes by that. */
+function layerOf(el: CanvasElement): number {
+  if (el.type === 'frame') return 0;
+  if (el.layer) return el.layer === 'over' ? 2 : 1;
+  return el.type === 'image' ? 1 : 2;
+}
+
+/** What puts an element in front of all others or behind them, with a `z` beyond theirs. */
+export const layered = (el: CanvasElement, layer: 'over' | 'under'): Partial<CanvasElement> => ({ layer: (el.type === 'image') === (layer === 'under') ? undefined : layer });
+
+/** From the back to the front. */
 export function backToFront(a: CanvasElement, b: CanvasElement): number {
-  const fa = a.type === 'frame' ? 0 : 1;
-  const fb = b.type === 'frame' ? 0 : 1;
+  const fa = layerOf(a);
+  const fb = layerOf(b);
   if (fa !== fb) return fa - fb;
   if (a.z !== b.z) return a.z < b.z ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;

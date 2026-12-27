@@ -1,28 +1,28 @@
 // Frames that hold their elements. An element is in a frame when its `frame`
 // prop has the id of the frame: it moves with the frame, and the frame grows around it. When
 // elements go out of the frame (deleted, dragged away), it gets smaller again, but never smaller
-// than its base: the box that the person gave it. While a person drags elements a little out
-// of their frame, the frame holds on to them; dragged far or fast, it lets them go (editor.ts).
-// The frame moves to its new box on a spring (elements.tsx).
+// than its base: the box that the person gave it. While a person drags elements over the border of
+// a frame, the frame stretches with them, however fast; dragged well out of it, it lets them go, and
+// it has them again when they come back (Carry). A frame that is drawn or resized takes in what its
+// border touches (takenBy). The frame moves to its new box on a spring (elements.tsx).
 //
 // Pure functions on a list of elements: they return patches (id -> props), the editor writes
 // them in the same undo step as the change that caused them.
 
 import type { CanvasElement, FrameElement } from './model';
-import { bounds, center, union, type Point, type Rect } from './geometry';
+import { bounds, center, contains, union, type Point, type Rect } from './geometry';
 
 export type Patches = Map<string, Partial<CanvasElement>>;
 
-/** A dragged element lets go of its frame when it goes out by more than this part of the
+/** A frame lets go of dragged elements when their middle is out of it by more than this part of the
  *  frame (its width or height). */
-export const LET_GO = 0.3;
+const LET_GO = 0.3;
 /** ... and never later than this many px on the screen, never earlier than LET_GO_MIN_PX. */
-const LET_GO_MAX_PX = 360;
-const LET_GO_MIN_PX = 48;
-/** A fast drag out of the frame lets go at once: pointer speed (px on the screen per ms) ... */
-export const FLING_SPEED = 2.2;
-/** ... when the elements are this many px (screen) out of the frame. */
-const FLING_OUT_PX = 12;
+const LET_GO_MAX_PX = 320;
+const LET_GO_MIN_PX = 100;
+/** Elements that come from elsewhere are over a frame for so long (ms) before it stretches around
+ *  them: on the way over it to another place, it stays as it is. */
+const TAKE_MS = 130;
 
 /** The box that the person gave the frame. */
 export function baseOf(f: FrameElement): Rect {
@@ -119,9 +119,10 @@ export function fitFrames(all: CanvasElement[], frameIds: Iterable<string>): Pat
 
 /** After a change of the elements `ids` (new, moved, resized): an element in no frame (or in
  *  `leave`: it let go of its frame in a drag) goes into the frame under its centre, and the
- *  frames of all of them fit their elements again. `refit`: more frames to fit (for example
- *  the frames of deleted elements, with `gone`). */
-export function settle(all: CanvasElement[], ids: Iterable<string>, opts: { leave?: ReadonlySet<string>; refit?: Iterable<string>; gone?: ReadonlySet<string> } = {}): Patches {
+ *  frames of all of them fit their elements again. `into`: the frame that has an element now, at the
+ *  end of a drag. `refit`: more frames to fit (for example the frames of deleted elements, with
+ *  `gone`). */
+export function settle(all: CanvasElement[], ids: Iterable<string>, opts: { leave?: ReadonlySet<string>; into?: ReadonlyMap<string, string>; refit?: Iterable<string>; gone?: ReadonlySet<string> } = {}): Patches {
   const list = opts.gone?.size ? all.filter((e) => !opts.gone!.has(e.id)) : all;
   const frames = framesById(list);
   const byId = new Map(list.map((e) => [e.id, e]));
@@ -132,6 +133,12 @@ export function settle(all: CanvasElement[], ids: Iterable<string>, opts: { leav
     if (!el || el.type === 'frame') continue;
     const cur = frameOf(el, frames);
     if (cur) touched.add(cur.id);
+    const has = opts.into?.get(id);
+    if (has && frames.has(has)) {
+      touched.add(has);
+      if (has !== el.frame) patches.set(id, { frame: has });
+      continue;
+    }
     if (cur && !opts.leave?.has(id)) continue;
     const to = frameAt(list, center(bounds(el)));
     if (to) touched.add(to.id);
@@ -141,26 +148,63 @@ export function settle(all: CanvasElement[], ids: Iterable<string>, opts: { leav
   return patches;
 }
 
-/** After the person gave a frame a new box (drawn or resized; base not set): elements in it
- *  whose centre is now outside leave it, and elements in no frame whose centre is inside go
- *  in. Then the frame fits its elements. */
-export function rebase(all: CanvasElement[], frameId: string): Patches {
+/** What is in a frame when the person gives it the box `base`: what it has its middle in, and what
+ *  its border touches (by more than `touch`), so no picture is cut by it. What then has its middle in
+ *  the larger box is in it as well. Not the elements of other frames, not a picture that the whole
+ *  frame lies on, and a line or an arrow only by its middle: they reach far. */
+export function takenBy(all: CanvasElement[], frameId: string, base: Rect, touch: number): CanvasElement[] {
   const frames = framesById(all);
-  const f = frames.get(frameId);
+  const rest: { el: CanvasElement; b: Rect }[] = [];
+  const out: CanvasElement[] = [];
+  let box = base;
+  const take = (el: CanvasElement, b: Rect) => {
+    out.push(el);
+    box = union([box, b])!;
+  };
+  for (const el of all) {
+    if (el.type === 'frame') continue;
+    const cur = frameOf(el, frames);
+    if (cur && cur.id !== frameId) continue;
+    const b = bounds(el);
+    // (A locked one stays where it is: in the frame, or not.)
+    if (el.locked) {
+      if (cur) take(el, b);
+      continue;
+    }
+    const over = Math.min(b.x + b.w, base.x + base.w) - Math.max(b.x, base.x) > touch && Math.min(b.y + b.h, base.y + base.h) - Math.max(b.y, base.y) > touch;
+    if (inRect(center(b), base) || (over && el.type !== 'pen' && el.type !== 'arrow' && !contains(b, base))) take(el, b);
+    else rest.push({ el, b });
+  }
+  for (let more = out.length > 0; more; ) {
+    more = false;
+    for (let i = rest.length - 1; i >= 0; i--) {
+      const { el, b } = rest[i]!;
+      if (!inRect(center(b), box) || contains(b, base)) continue;
+      take(el, b);
+      rest.splice(i, 1);
+      more = true;
+    }
+  }
+  return out;
+}
+
+/** After the person gave a frame a new box (drawn or resized; base not set): what it takes in now
+ *  (takenBy) goes into it, and elements of it that are outside leave it. Then the frame fits its
+ *  elements. */
+export function rebase(all: CanvasElement[], frameId: string, touch = 0): Patches {
+  const f = framesById(all).get(frameId);
   const patches: Patches = new Map();
   if (!f) return patches;
-  const base = baseOf(f);
+  const has = new Set(takenBy(all, frameId, baseOf(f), touch).map((el) => el.id));
   const touched = new Set([frameId]);
   const not = new Set([frameId]);
   for (const el of all) {
-    if (el.type === 'frame' || el.locked) continue;
-    const c = center(bounds(el));
-    const inside = inRect(c, base);
-    if (el.frame === frameId && !inside) {
-      const to = frameAt(all, c, not);
+    if (el.type === 'frame') continue;
+    if (el.frame === frameId && !has.has(el.id)) {
+      const to = frameAt(all, center(bounds(el)), not);
       if (to) touched.add(to.id);
       patches.set(el.id, { frame: to?.id });
-    } else if (inside && el.frame !== frameId && !frameOf(el, frames)) patches.set(el.id, { frame: frameId });
+    } else if (has.has(el.id) && el.frame !== frameId) patches.set(el.id, { frame: frameId });
   }
   for (const [id, p] of fitFrames(applied(all, patches), touched)) patches.set(id, p);
   return patches;
@@ -168,55 +212,118 @@ export function rebase(all: CanvasElement[], frameId: string): Patches {
 
 // ---------------------------------------------------------------- drag
 
-/** A frame that holds on to elements of it that a person drags (the frame does not move). */
-export interface Hold {
-  id: string;
-  base: Rect;
-  /** The box of the frame with only the elements that stay. */
-  rest: Rect;
-  /** The box of the dragged elements of this frame at the start of the drag. */
-  start: Rect;
+/** Dragged elements that go together: the ones of one frame, or the ones in no frame. */
+interface Carried {
   ids: string[];
-  /** The frame let go of them in this drag. */
-  free: boolean;
+  /** Their boxes at the start of the drag, and the box of all of them. */
+  boxes: Rect[];
+  start: Rect;
+  /** The frame they were in at the start. */
+  home: string | null;
+  /** The frame that has them now, and stretches with them. */
+  at: string | null;
+  /** The frame they came over from elsewhere, and since when: it has them in a moment. */
+  over: { id: string; since: number } | null;
 }
 
-/** The frames that hold on to dragged elements (`dragged`: all elements of the drag, with the
- *  frames that move and their elements). */
-export function holdsFor(all: CanvasElement[], dragged: ReadonlySet<string>): Hold[] {
-  const frames = framesById(all);
-  const byId = new Map(all.map((e) => [e.id, e]));
-  const groups = new Map<string, CanvasElement[]>();
-  for (const id of dragged) {
-    const el = byId.get(id);
-    const f = el && frameOf(el, frames);
-    if (!f || dragged.has(f.id)) continue;
-    const list = groups.get(f.id) ?? [];
-    list.push(el);
-    groups.set(f.id, list);
-  }
-  const out: Hold[] = [];
-  for (const [fid, els] of groups) {
-    const f = frames.get(fid)!;
+/** The frames during a drag of elements. */
+export interface Carry {
+  groups: Carried[];
+  /** The frames that do not move, the top one first: the box the person gave each, and its box with
+   *  only the elements that stay. */
+  frames: Map<string, { base: Rect; rest: Rect }>;
+  /** The frames that had some of the elements in this drag. */
+  touched: Set<string>;
+}
+
+const by = (r: Rect, dx: number, dy: number): Rect => ({ ...r, x: r.x + dx, y: r.y + dy });
+
+/** Elements moved by (dx, dy) are over a box: the middle of all of them, and of half of them at least. */
+const over = (g: Carried, r: Rect, dx: number, dy: number): boolean =>
+  inRect(center(by(g.start, dx, dy)), r) && 2 * g.boxes.filter((b) => inRect(center(by(b, dx, dy)), r)).length >= g.boxes.length;
+
+/** `dragged`: all elements of the drag, with the frames that move and their elements. */
+export function carryOf(all: CanvasElement[], dragged: ReadonlySet<string>): Carry {
+  const byId = framesById(all);
+  const frames: Carry['frames'] = new Map();
+  for (const f of [...byId.values()].reverse()) {
+    if (dragged.has(f.id)) continue;
     const base = baseOf(f);
-    const stay = membersOf(all, fid).filter((e) => !dragged.has(e.id));
-    out.push({ id: fid, base, rest: fitBox(base, stay.map(bounds)), start: union(els.map(bounds))!, ids: els.map((e) => e.id), free: false });
+    frames.set(f.id, { base, rest: fitBox(base, membersOf(all, f.id).filter((e) => !dragged.has(e.id)).map(bounds)) });
   }
-  return out;
+  const groups = new Map<string | null, Carried>();
+  for (const el of all) {
+    if (el.type === 'frame' || !dragged.has(el.id)) continue;
+    const home = frameOf(el, byId)?.id ?? null;
+    // (It moves with its frame.)
+    if (home && dragged.has(home)) continue;
+    const g = groups.get(home) ?? { ids: [], boxes: [], start: { x: 0, y: 0, w: 0, h: 0 }, home, at: home, over: null };
+    g.ids.push(el.id);
+    g.boxes.push(bounds(el));
+    groups.set(home, g);
+  }
+  const touched = new Set<string>();
+  for (const g of groups.values()) {
+    g.start = union(g.boxes)!;
+    // (A copy that is dragged out of its original lies in the frame of that one.)
+    g.at ??= [...frames].find(([, f]) => over(g, f.rest, 0, 0))?.[0] ?? null;
+    if (g.at) touched.add(g.at);
+  }
+  return { groups: [...groups.values()], frames, touched };
 }
 
-/** The dragged elements of a hold moved by (dx, dy): the box of the frame that holds them, and
- *  if the frame lets them go (too far out, or fast out; speed in px per ms on the screen). */
-export function pull(h: Hold, dx: number, dy: number, z: number, speed: number): { box: Rect; letGo: boolean } {
-  const s = h.start;
-  const g = { x: s.x + dx, y: s.y + dy, w: s.w, h: s.h };
-  const r = h.rest;
-  // How far out on each side, more than at the start (an element that was out a part already).
-  const more = (now: number, before: number) => now - Math.max(0, before);
-  const outX = Math.max(more(r.x - g.x, r.x - s.x), more(g.x + g.w - r.x - r.w, s.x + s.w - r.x - r.w));
-  const outY = Math.max(more(r.y - g.y, r.y - s.y), more(g.y + g.h - r.y - r.h, s.y + s.h - r.y - r.h));
+/** The dragged elements moved by (dx, dy): which frames have them now, and the boxes of those frames.
+ *  `now`: ms. `wait`: ask again after so many ms, also when the pointer stays where it is. */
+export function carry(c: Carry, dx: number, dy: number, z: number, now: number): { patches: Patches; wait: number | null } {
+  let wait: number | null = null;
   const limit = (size: number) => Math.min(LET_GO_MAX_PX / z, Math.max(LET_GO_MIN_PX / z, size * LET_GO));
-  const far = outX > limit(r.w) || outY > limit(r.h);
-  const fast = speed > FLING_SPEED && Math.max(outX, outY) * z > FLING_OUT_PX;
-  return { box: union([r, grow(g, framePad(h.base))])!, letGo: far || fast };
+  for (const g of c.groups) {
+    const mid = center(by(g.start, dx, dy));
+    /** Where a frame has them. Their own one also where they were (they had stretched it). */
+    const zone = (id: string): Rect => {
+      const { rest } = c.frames.get(id)!;
+      return id === g.home ? union([rest, { ...center(g.start), w: 0, h: 0 }])! : rest;
+    };
+    const inside = (id: string): boolean => (id === g.home ? inRect(mid, zone(id)) : over(g, zone(id), dx, dy));
+    if (g.at && inside(g.at)) {
+      g.over = null;
+      continue;
+    }
+    const to = [...c.frames.keys()].find(inside);
+    if (to) {
+      if (g.over?.id !== to) g.over = { id: to, since: now };
+      const left = to === g.home ? 0 : g.over.since + TAKE_MS - now;
+      if (left <= 0) {
+        g.at = to;
+        g.over = null;
+        c.touched.add(to);
+        continue;
+      }
+      wait = Math.min(wait ?? Infinity, left);
+    } else g.over = null;
+    if (!g.at) continue;
+    const r = zone(g.at);
+    const outX = Math.max(r.x - mid.x, mid.x - r.x - r.w);
+    const outY = Math.max(r.y - mid.y, mid.y - r.y - r.h);
+    if (outX > limit(r.w) || outY > limit(r.h)) g.at = null;
+  }
+  const patches: Patches = new Map();
+  for (const id of c.touched) {
+    const f = c.frames.get(id)!;
+    const boxes = c.groups.filter((g) => g.at === id).map((g) => grow(by(g.start, dx, dy), framePad(f.base)));
+    patches.set(id, boxProps(f.base, union([f.rest, ...boxes])!));
+  }
+  return { patches, wait };
+}
+
+/** The end of the drag, for `settle`: the frame that has each element, and the ones that left theirs. */
+export function carried(c: Carry): { into: Map<string, string>; leave: Set<string> } {
+  const into = new Map<string, string>();
+  const leave = new Set<string>();
+  for (const g of c.groups) {
+    const to = g.over?.id ?? g.at;
+    for (const id of g.ids) if (to) into.set(id, to);
+    else leave.add(id);
+  }
+  return { into, leave };
 }

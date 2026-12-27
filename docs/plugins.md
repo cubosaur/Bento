@@ -101,4 +101,4 @@ Sleep, heart, energy and activities of your Garmin watch, by day, by week and ov
   <img src="pictures/canvas-pc-light.webp" alt="A canvas with sticky notes, shapes and arrows">
 </picture>
 
-Open space for pictures, notes, sketches and links. Press `H` on a canvas for its keys. The **tray** holds what has no place yet: on the phone, share anything to **Add to Bento Tray**.
+Open space for pictures, notes, sketches and links. Press `H` on a canvas for its keys. A **frame** holds what is in it: drag its border, and it goes around every picture it touches. The **tray** holds what has no place yet: on the phone, share anything to **Add to Bento Tray**.

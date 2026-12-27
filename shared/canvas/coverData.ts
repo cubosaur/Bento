@@ -1,4 +1,4 @@
-import { bounds, union, type Rect } from './geometry';
+import { backToFront, bounds, union, type Rect } from './geometry';
 import type { CanvasElement, PenElement } from './model';
 
 /* What the card of a canvas draws (Cover.tsx) and the words the search looks into. Both are made
@@ -70,7 +70,8 @@ export function readCover(raw: string): Cover | null {
   if (!raw) return null;
   try {
     const c = JSON.parse(raw) as Cover;
-    return c.v === 1 && Array.isArray(c.els) && c.els.length && c.box ? c : null;
+    // (Made before pictures were under everything else: in the order of now.)
+    return c.v === 1 && Array.isArray(c.els) && c.els.length && c.box ? { ...c, els: c.els.sort(backToFront) } : null;
   } catch {
     return null;
   }

@@ -442,6 +442,62 @@
   pointer-events: none;
   transition: box-shadow 0.15s ease;
 }
+/* Its border can be dragged: a strip over each side and a corner, as wide on the screen at each
+   zoom. What lies on the frame lies on them too. */
+.cv-root [data-frame-edge] {
+  --half: calc(6px / var(--zs, 1));
+  position: absolute;
+  inset: calc(-1 * var(--half));
+  pointer-events: auto;
+}
+.cv-root [data-frame-edge='n'] {
+  bottom: auto;
+  height: calc(2 * var(--half));
+  cursor: ns-resize;
+}
+.cv-root [data-frame-edge='s'] {
+  top: auto;
+  height: calc(2 * var(--half));
+  cursor: ns-resize;
+}
+.cv-root [data-frame-edge='w'] {
+  right: auto;
+  width: calc(2 * var(--half));
+  cursor: ew-resize;
+}
+.cv-root [data-frame-edge='e'] {
+  left: auto;
+  width: calc(2 * var(--half));
+  cursor: ew-resize;
+}
+.cv-root [data-frame-edge]:is([data-frame-edge='nw'], [data-frame-edge='ne'], [data-frame-edge='se'], [data-frame-edge='sw']) {
+  width: calc(3.2 * var(--half));
+  height: calc(3.2 * var(--half));
+}
+.cv-root [data-frame-edge='nw'] {
+  right: auto;
+  bottom: auto;
+  cursor: nwse-resize;
+}
+.cv-root [data-frame-edge='ne'] {
+  left: auto;
+  bottom: auto;
+  cursor: nesw-resize;
+}
+.cv-root [data-frame-edge='se'] {
+  left: auto;
+  top: auto;
+  cursor: nwse-resize;
+}
+.cv-root [data-frame-edge='sw'] {
+  right: auto;
+  top: auto;
+  cursor: nesw-resize;
+}
+/* Under the pointer the border shows that it can be taken. */
+.cv-root .el-frame:has(> [data-frame-edge]:hover) {
+  box-shadow: 0 0 0 calc(1.5px / var(--zs, 1)) rgb(var(--accent-rgb) / 0.55);
+}
 /* What is dragged goes into this frame when it is let go here. */
 .cv-root .el-frame.hot {
   box-shadow:

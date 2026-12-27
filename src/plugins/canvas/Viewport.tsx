@@ -6,6 +6,7 @@ import { ERASER_RADIUS, ERASER_TRAIL_MS, type Editor } from './editor';
 import { ElementView, penPath } from './elements';
 import { fontsVersion } from './fonts';
 import { bounds, contains, intersects, union, viewRect, type Rect } from '../../../shared/canvas/geometry';
+import { TOUCH_DEVICE } from '../../lib/app';
 import { theme } from '../../lib/look';
 import { useSignal } from '../../lib/signal';
 import type { Session } from './doc';
@@ -60,7 +61,7 @@ export function Viewport({ editor, session, bar, children }: { editor: Editor; s
   const rotating = useSignal(editor.rotating);
   const erasing = useSignal(editor.erasing);
   const frameTarget = useSignal(editor.frameTarget);
-  const rigidFrames = useSignal(editor.rigidFrames);
+  const following = useSignal(editor.following);
   // Nothing before the first camera (the layout effect below sets it before the first paint).
   const [view, setView] = useState<{ rect: Rect; step: number }>({ rect: { x: 0, y: 0, w: 0, h: 0 }, step: 1 });
 
@@ -214,7 +215,8 @@ export function Viewport({ editor, session, bar, children }: { editor: Editor; s
               editing={el.id === editing}
               faded={erasing.has(el.id)}
               hot={el.id === frameTarget}
-              rigid={rigidFrames.has(el.id)}
+              follow={following.get(el.id)}
+              edges={tool === 'select' && !TOUCH_DEVICE}
               lookup={lookup}
             />
           ))}

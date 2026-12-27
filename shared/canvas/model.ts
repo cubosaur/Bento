@@ -12,8 +12,12 @@ export interface ElementBase {
   y: number;
   w: number;
   h: number;
-  /** The order from the back to the front (a fractional index). Ties: compare the id. */
+  /** The order from the back to the front (a fractional index), of the things of one layer
+   *  (geometry.ts, layerOf). Ties: compare the id. */
   z: string;
+  /** Put in front of (`over`) or behind (`under`) by the person. Not set: a picture is under
+   *  everything else. */
+  layer?: 'over' | 'under';
   /** Rotation in degrees, clockwise, around the centre of the box. Not set: 0. x, y, w, h are the
    *  box before the rotation. Arrows and frames do not rotate. */
   r?: number;

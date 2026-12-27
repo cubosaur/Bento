@@ -34,8 +34,10 @@ export interface ViewProps {
   faded?: boolean;
   /** A frame that dragged elements go into when they are released here. */
   hot?: boolean;
-  /** A frame that a person resizes now: no spring. */
-  rigid?: boolean;
+  /** A frame whose box follows the pointer now, and what it goes by (Editor.following). */
+  follow?: string;
+  /** Its border can be dragged. */
+  edges?: boolean;
   /** On the card of a canvas: the small copies of the pictures. */
   cover?: boolean;
   lookup: (id: string) => CanvasElement | undefined;
@@ -332,9 +334,12 @@ const LinkView = memo(function LinkView({ el, cover }: { el: LinkElement; cover:
 
 // ------------------------------------------------------------------ frame
 
-/** Spring of a frame box: stiffness (1/s²) and damping (1/s). It overshoots a little. */
+/** Spring of a frame box: stiffness (1/s²) and damping (1/s). It overshoots a little. While the box
+ *  follows the pointer, what is left of a jump goes quickly and without that. */
 const FRAME_K = 380;
 const FRAME_C = 24;
+const FOLLOW_K = 1100;
+const FOLLOW_C = 66;
 
 interface BoxSpring {
   /** Edges left, top, right, bottom: where the box shows, its speed, where it goes. */
@@ -343,13 +348,16 @@ interface BoxSpring {
   t: number[];
   raf: number;
   last: number;
+  follow: string | undefined;
 }
 
 /** The box of a frame goes to a new size on a spring: it grows around a new
- *  element, holds on to a dragged one, and lets go with a bounce. It writes the style of the
- *  frame and its name directly (no render on each step). A move of the whole frame, a frame
- *  that a person resizes, and "reduce motion": no spring. */
-function useFrameSpring(el: FrameElement, fs: number, rigid: boolean, body: React.RefObject<HTMLDivElement | null>, label: React.RefObject<HTMLDivElement | null>, eps: number) {
+ *  element, and lets go of a dragged one with a bounce. It writes the style of the
+ *  frame and its name directly (no render on each step). While it follows the pointer (`follow`) its
+ *  edges go with it at once, however fast, and only a jump is on a spring: the frame took hold of
+ *  something, or its border came to a picture. A move of the whole frame and "reduce motion": no
+ *  spring. */
+function useFrameSpring(el: FrameElement, fs: number, follow: string | undefined, body: React.RefObject<HTMLDivElement | null>, label: React.RefObject<HTMLDivElement | null>, eps: number) {
   const st = useRef<BoxSpring | null>(null);
   useLayoutEffect(() => {
     const target = [el.x, el.y, el.x + el.w, el.y + el.h];
@@ -373,9 +381,9 @@ function useFrameSpring(el: FrameElement, fs: number, rigid: boolean, body: Reac
       if (s) s.raf = 0;
       delete body.current?.dataset.spring;
     };
-    if (!s || rigid || !motionOn()) {
+    if (!s || !motionOn()) {
       stop();
-      st.current = { p: target, v: [0, 0, 0, 0], t: target, raf: 0, last: 0 };
+      st.current = { p: target, v: [0, 0, 0, 0], t: target, raf: 0, last: 0, follow };
       write(target);
       return;
     }
@@ -383,7 +391,10 @@ function useFrameSpring(el: FrameElement, fs: number, rigid: boolean, body: Reac
     // for undo and redo (its elements glide too, motion.ts glideFrom).
     const dw = target[2]! - target[0]! - (s.t[2]! - s.t[0]!);
     const dh = target[3]! - target[1]! - (s.t[3]! - s.t[1]!);
-    if (Math.abs(dw) < 1e-6 && Math.abs(dh) < 1e-6 && performance.now() > glideUntil) {
+    const along = follow !== undefined && follow === s.follow;
+    s.follow = follow;
+    if (along) s.p = s.p.map((v, i) => v + target[i]! - s.t[i]!);
+    else if (Math.abs(dw) < 1e-6 && Math.abs(dh) < 1e-6 && performance.now() > glideUntil) {
       const dx = target[0]! - s.t[0]!;
       const dy = target[1]! - s.t[1]!;
       s.p = s.p.map((v, i) => v + (i % 2 === 0 ? dx : dy));
@@ -401,8 +412,9 @@ function useFrameSpring(el: FrameElement, fs: number, rigid: boolean, body: Reac
       const dt = Math.min(0.032, Math.max(0.001, (now - s.last) / 1000));
       s.last = now;
       let moving = false;
+      const [k, c] = s.follow === undefined ? [FRAME_K, FRAME_C] : [FOLLOW_K, FOLLOW_C];
       for (let i = 0; i < 4; i++) {
-        const a = FRAME_K * (s.t[i]! - s.p[i]!) - FRAME_C * s.v[i]!;
+        const a = k * (s.t[i]! - s.p[i]!) - c * s.v[i]!;
         s.v[i]! += a * dt;
         s.p[i]! += s.v[i]! * dt;
         if (Math.abs(s.t[i]! - s.p[i]!) > eps || Math.abs(s.v[i]!) > eps * 20) moving = true;
@@ -419,7 +431,7 @@ function useFrameSpring(el: FrameElement, fs: number, rigid: boolean, body: Reac
     s.raf = requestAnimationFrame(step);
     // (A frame that still moves.)
     if (body.current) body.current.dataset.spring = '1';
-  }, [el.x, el.y, el.w, el.h, fs, rigid, eps, body, label]);
+  }, [el.x, el.y, el.w, el.h, fs, follow, eps, body, label]);
   useEffect(
     () => () => {
       if (st.current?.raf) cancelAnimationFrame(st.current.raf);
@@ -428,16 +440,21 @@ function useFrameSpring(el: FrameElement, fs: number, rigid: boolean, body: Reac
   );
 }
 
-const FrameView = memo(function FrameView({ el, zoomStep, hot, rigid }: { el: FrameElement; zoomStep: number; hot: boolean; rigid: boolean }) {
+/** The parts of a border that can be dragged (canvas.css: [data-frame-edge]). */
+const EDGES = ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw'];
+
+const FrameView = memo(function FrameView({ el, zoomStep, hot, follow, edges }: { el: FrameElement; zoomStep: number; hot: boolean; follow?: string; edges: boolean }) {
   // The label keeps about the same size on screen at each zoom.
   const fs = 12 / Math.min(1, zoomStep);
   const fc = frameColors(el.color);
   const body = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLDivElement>(null);
-  useFrameSpring(el, fs, rigid, body, label, 0.3 / zoomStep);
+  useFrameSpring(el, fs, follow, body, label, 0.3 / zoomStep);
   return (
     <>
-      <div ref={body} data-frame-body={el.id} className={`el el-frame${hot ? ' hot' : ''}`} style={{ left: el.x, top: el.y, width: el.w, height: el.h, background: fc.bg, borderColor: fc.border, '--zs': zoomStep } as React.CSSProperties} />
+      <div ref={body} data-frame-body={el.id} className={`el el-frame${hot ? ' hot' : ''}`} style={{ left: el.x, top: el.y, width: el.w, height: el.h, background: fc.bg, borderColor: fc.border, '--zs': zoomStep } as React.CSSProperties}>
+        {edges && !el.locked && EDGES.map((e) => <i key={e} data-frame-edge={e} data-frame={el.id} />)}
+      </div>
       <div ref={label} className="el el-frame-label" data-id={el.id} style={{ left: el.x, top: el.y - fs * 1.6, fontSize: fs, color: fc.label }}>
         {el.name || 'Frame'}
       </div>
@@ -447,7 +464,7 @@ const FrameView = memo(function FrameView({ el, zoomStep, hot, rigid }: { el: Fr
 
 // ------------------------------------------------------------------ switch
 
-export function ElementView({ el, zoomStep, editing, faded = false, hot = false, rigid = false, cover = false, lookup }: ViewProps) {
+export function ElementView({ el, zoomStep, editing, faded = false, hot = false, follow, edges = false, cover = false, lookup }: ViewProps) {
   // An element that this person just added pops in (motion.ts).
   useLayoutEffect(() => {
     if (!cover) popInIfFresh(el.id);
@@ -466,7 +483,7 @@ export function ElementView({ el, zoomStep, editing, faded = false, hot = false,
     case 'arrow':
       return <ArrowView el={el} lookup={lookup} />;
     case 'frame':
-      return <FrameView el={el} zoomStep={zoomStep} hot={hot} rigid={rigid} />;
+      return <FrameView el={el} zoomStep={zoomStep} hot={hot} follow={follow} edges={edges} />;
     case 'link':
       return <LinkView el={el} cover={cover} />;
     default:
