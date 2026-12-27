@@ -6,15 +6,13 @@
 //! key of its own. It gets one once: it shows four numbers, this PC shows the same ones, and the
 //! person says yes here. Without a key there is only the page that asks for one (join.html).
 
-use std::io::Read;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
-use tiny_http::{Header, Method, Request, Response, Server};
 
+use super::http::{Head, Host, Http, Limits};
 use super::{crypto, now_ms, Answer, Ask};
 use crate::{config, tabs, Shell};
 
@@ -23,8 +21,10 @@ const JOIN_PAGE: &str = include_str!("join.html");
 /// A request to join waits this long for the person.
 const WAIT: Duration = Duration::from_secs(180);
 const MOST_WAITING: usize = 3;
-/// The largest thing a device can send: a picture (worker/index.ts: MAX_IMAGE), or many weeks.
-const MOST_BYTES: u64 = 24 * 1024 * 1024;
+/// The largest thing a device can send is a picture (worker/index.ts: MAX_IMAGE), or many weeks, over a
+/// slow connection. A page asks for all its files together. A few are answered at once: one may wait for
+/// Garmin.
+const LIMITS: Limits = Limits { bytes: 24 * 1024 * 1024, open: 128, at_once: 6, silent: Duration::from_secs(60), whole: Duration::from_secs(15 * 60) };
 
 /// A device that was let in (config.json). Its key is not here, only what it adds up to.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -52,50 +52,37 @@ struct Asking {
 
 /// The door while it is open.
 pub struct Door {
-    server: Arc<Server>,
+    http: Http,
     pub port: u16,
+    at: Arc<Devices>,
+}
+
+struct Devices {
+    app: AppHandle,
     /// The name this PC has in the network of Tailscale; only questions for it are answered (a page
     /// of the internet cannot lead a browser here under a name of its own).
-    host: Arc<Mutex<String>>,
-    asking: Arc<Mutex<Vec<Asking>>>,
-    shut: Arc<AtomicBool>,
+    host: Mutex<String>,
+    asking: Mutex<Vec<Asking>>,
 }
 
 impl Door {
     pub fn open(app: &AppHandle, host: &str) -> Result<Self, String> {
-        let (server, port) = (47811..47821).find_map(|p| Server::http(("127.0.0.1", p)).ok().map(|s| (Arc::new(s), p))).ok_or("no port is free")?;
-        let door = Door { server, port, host: Arc::new(Mutex::new(host.into())), asking: Arc::default(), shut: Arc::default() };
-        // (A few at once: a page asks for its files together, and one may wait for Garmin.)
-        for _ in 0..6 {
-            let (app, server, host, asking, shut) = (app.clone(), door.server.clone(), door.host.clone(), door.asking.clone(), door.shut.clone());
-            std::thread::spawn(move || {
-                while !shut.load(Ordering::SeqCst) {
-                    let Ok(Some(ask)) = server.recv_timeout(Duration::from_millis(500)) else { continue };
-                    // (Dropped or answered, it would take memory for all that it says is still to come.)
-                    if ask.body_length().is_some_and(|n| n as u64 > 2 * MOST_BYTES) {
-                        std::mem::forget(ask);
-                        continue;
-                    }
-                    let host = host.lock().unwrap().clone();
-                    answer(&app, &host, &asking, ask);
-                }
-            });
-        }
-        Ok(door)
+        let at = Arc::new(Devices { app: app.clone(), host: Mutex::new(host.into()), asking: Mutex::default() });
+        let http = (47811..47821).find_map(|p| Http::open(p, LIMITS, at.clone()).ok()).ok_or("no port is free")?;
+        Ok(Door { port: http.port, http, at })
     }
 
     pub fn called(&self, host: &str) {
-        *self.host.lock().unwrap() = host.into();
+        *self.at.host.lock().unwrap() = host.into();
     }
 
     pub fn close(&self) {
-        self.shut.store(true, Ordering::SeqCst);
-        self.server.unblock();
+        self.http.close();
     }
 
     /// The person's answer to the four numbers.
     pub fn say(&self, id: &str, yes: bool) -> bool {
-        let mut list = self.asking.lock().unwrap();
+        let mut list = self.at.asking.lock().unwrap();
         match list.iter_mut().find(|a| a.id == id && a.said.is_none() && a.since.elapsed() < WAIT) {
             Some(a) => {
                 a.said = Some(yes);
@@ -106,60 +93,69 @@ impl Door {
     }
 }
 
-fn head<'a>(ask: &'a Request, name: &'static str) -> Option<&'a str> {
-    ask.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str())
-}
-
-fn answer(app: &AppHandle, host: &str, asking: &Mutex<Vec<Asking>>, mut ask: Request) {
-    let a = reply(app, host, asking, &mut ask);
-    let kept = ["connection", "transfer-encoding", "content-length"];
-    let headers = a.headers.iter().filter(|(k, _)| !kept.contains(&k.to_ascii_lowercase().as_str())).filter_map(|(k, v)| Header::from_bytes(k.as_bytes(), v.as_bytes()).ok()).collect();
-    let n = a.body.len();
-    let _ = ask.respond(Response::new(a.status.into(), headers, std::io::Cursor::new(a.body), Some(n), None));
-}
-
-fn reply(app: &AppHandle, host: &str, asking: &Mutex<Vec<Asking>>, ask: &mut Request) -> Answer {
-    if host.is_empty() || head(ask, "Host") != Some(host) {
-        return Answer::text(403, "text/plain; charset=utf-8", "Not here.");
-    }
-    let home = format!("https://{host}");
-    let method = ask.method().to_string();
-    // (What changes something comes from the page of this Bento only.)
-    if !matches!(ask.method(), Method::Get | Method::Head) && head(ask, "Origin").is_some_and(|o| o != home && !(cfg!(debug_assertions) && o == format!("http://{host}"))) {
-        return Answer::text(403, "text/plain; charset=utf-8", "Not from there.");
-    }
-    let target = ask.url().to_string();
-    let path = target.split('?').next().unwrap_or("/").to_string();
-    if !path.starts_with('/') {
-        return Answer::text(400, "text/plain", "no such address");
-    }
-    if path == "/join" || path.starts_with("/join/") {
-        return join(app, asking, ask, &path);
-    }
-    let Some(local) = app.state::<Shell>().local.lock().unwrap().clone() else { return Answer::text(503, "text/plain", "Bento is starting") };
-    let open = matches!(path.as_str(), "/version.json" | "/favicon.svg" | "/manifest.webmanifest");
-    let device = who(app, ask);
-    if device.is_none() && !open {
-        // As a sign-in that ended: the page of Bento knows an answer that leads elsewhere.
+impl Host for Devices {
+    /// Everything but what a device that was let in asks of the server.
+    fn refuse(&self, ask: &Head) -> Option<Answer> {
+        let host = self.host.lock().unwrap().clone();
+        if host.is_empty() || ask.get("Host") != Some(&host) {
+            return Some(Answer::text(403, "text/plain; charset=utf-8", "Not here."));
+        }
+        // (What changes something comes from the page of this Bento only.)
+        let ours = |o: &str| o == format!("https://{host}") || (cfg!(debug_assertions) && o == format!("http://{host}"));
+        if !matches!(ask.method.as_str(), "GET" | "HEAD") && ask.get("Origin").is_some_and(|o| !ours(o)) {
+            return Some(Answer::text(403, "text/plain; charset=utf-8", "Not from there."));
+        }
+        let path = path_of(ask);
+        if path == "/join" || path.starts_with("/join/") {
+            return Some(join(&self.app, &self.asking, ask, path));
+        }
+        if who(&self.app, ask).is_some() {
+            return None;
+        }
+        // (Nothing is taken from a device that is not known.)
+        if matches!(path, "/version.json" | "/favicon.svg" | "/manifest.webmanifest") {
+            return Some(self.serve(&ask.method, &ask.target, vec![], vec![]));
+        }
         if path.starts_with("/api/") {
-            return Answer { status: 302, headers: vec![("Location".into(), "/".into()), ("Cache-Control".into(), "no-store".into())], body: vec![] };
+            return Some(out());
         }
         let mut page = Answer::text(401, "text/html; charset=utf-8", JOIN_PAGE);
         page.headers.push(("X-Frame-Options".into(), "DENY".into()));
-        return page;
+        Some(page)
     }
-    let mut body = Vec::new();
-    if ask.as_reader().take(MOST_BYTES + 1).read_to_end(&mut body).is_err() || body.len() as u64 > MOST_BYTES {
-        return Answer::text(413, "text/plain", "too large");
+
+    fn answer(&self, ask: Head, body: Vec<u8>) -> Answer {
+        // (Asked once more: it can be removed, or all of this turned off, while its body was on its way.)
+        let on = self.app.state::<Shell>().config.lock().unwrap().share;
+        let Some(cookie) = who(&self.app, &ask).filter(|_| on) else { return out() };
+        // (The cookie of a browser lasts 400 days at most: each start gives it anew.)
+        let again = (path_of(&ask) == "/").then_some(cookie);
+        let headers = ask.headers.into_iter().filter(|(k, _)| !k.eq_ignore_ascii_case("Cookie")).collect();
+        let mut a = self.serve(&ask.method, &ask.target, headers, body);
+        if let Some(cookie) = again {
+            a.headers.push(("Set-Cookie".into(), cookie));
+        }
+        a
     }
-    let headers = ask.headers().iter().filter(|h| !h.field.equiv("Cookie")).map(|h| (h.field.to_string(), h.value.to_string())).collect();
-    let mut a = local.ask(app, Ask { method, url: format!("{home}{target}"), headers, body, device: true });
-    a.headers.push(("X-Frame-Options".into(), "DENY".into()));
-    // (The cookie of a browser lasts 400 days at most: each start gives it anew.)
-    if let (Some(cookie), "/") = (device, path.as_str()) {
-        a.headers.push(("Set-Cookie".into(), cookie));
+}
+
+impl Devices {
+    fn serve(&self, method: &str, target: &str, headers: Vec<(String, String)>, body: Vec<u8>) -> Answer {
+        let Some(local) = self.app.state::<Shell>().local.lock().unwrap().clone() else { return Answer::text(503, "text/plain", "Bento is starting") };
+        let url = format!("https://{}{target}", self.host.lock().unwrap());
+        let mut a = local.ask(&self.app, Ask { method: method.into(), url, headers, body, device: true });
+        a.headers.push(("X-Frame-Options".into(), "DENY".into()));
+        a
     }
-    a
+}
+
+/// As a sign-in that ended: the page of Bento knows an answer that leads elsewhere.
+fn out() -> Answer {
+    Answer { status: 302, headers: vec![("Location".into(), "/".into()), ("Cache-Control".into(), "no-store".into())], body: vec![] }
+}
+
+fn path_of(ask: &Head) -> &str {
+    ask.target.split('?').next().unwrap_or("/")
 }
 
 fn cookie(value: &str) -> String {
@@ -168,8 +164,8 @@ fn cookie(value: &str) -> String {
 }
 
 /// Was this device let in? Its cookie, to give again.
-fn who(app: &AppHandle, ask: &Request) -> Option<String> {
-    let value = head(ask, "Cookie")?.split(';').find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('=').map(str::to_string))?;
+fn who(app: &AppHandle, ask: &Head) -> Option<String> {
+    let value = ask.get("Cookie")?.split(';').find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('=').map(str::to_string))?;
     let (id, key) = value.split_once('.')?;
     let sum = crypto::hex(&crypto::sha256(key.as_bytes()));
     let shell = app.state::<Shell>();
@@ -190,28 +186,33 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// A device that is not known: `POST /join` begins, `GET /join/<id>` asks what the person said.
-fn join(app: &AppHandle, asking: &Mutex<Vec<Asking>>, ask: &mut Request, path: &str) -> Answer {
+fn join(app: &AppHandle, asking: &Mutex<Vec<Asking>>, ask: &Head, path: &str) -> Answer {
     let no = |status, why: &str| Answer::json(status, serde_json::json!({ "error": why }));
     let mut list = asking.lock().unwrap();
     list.retain(|a| a.since.elapsed() < WAIT + Duration::from_secs(30));
-    if path == "/join" && *ask.method() == Method::Post {
+    if path == "/join" && ask.method == "POST" {
         if list.iter().filter(|a| a.said.is_none()).count() >= MOST_WAITING {
             return no(429, "too many devices ask");
         }
-        let (name, kind) = named(ask);
         let n = crypto::random(4).iter().fold(0u32, |n, b| (n << 8) | *b as u32) % 10_000;
-        let a = Asking { id: crypto::uuid(), key: crypto::hex(&crypto::random(32)), code: format!("{n:04}"), name, kind, since: Instant::now(), said: None };
-        let out = Answer::json(200, serde_json::json!({ "id": a.id, "key": a.key, "code": a.code }));
-        let detail = serde_json::json!({ "id": a.id, "code": a.code, "name": a.name, "kind": a.kind }).to_string();
+        let a = Asking { id: crypto::uuid(), key: crypto::hex(&crypto::random(32)), code: format!("{n:04}"), name: String::new(), kind: String::new(), since: Instant::now(), said: None };
+        let (id, code) = (a.id.clone(), a.code.clone());
+        let out = Answer::json(200, serde_json::json!({ "id": id, "key": a.key, "code": code }));
         list.push(a);
         drop(list);
+        // (Its place is taken before Tailscale is asked for its name: that takes a moment, and a program.)
+        let (name, kind) = named(ask);
+        let detail = serde_json::json!({ "id": id, "code": code, "name": name, "kind": kind }).to_string();
+        if let Some(a) = asking.lock().unwrap().iter_mut().find(|a| a.id == id) {
+            (a.name, a.kind) = (name, kind);
+        }
         tell(app, "hq-join", &detail);
         return out;
     }
     let id = path.trim_start_matches("/join/");
-    let key = head(ask, "X-Join").unwrap_or("").to_string();
+    let key = ask.get("X-Join").unwrap_or("").to_string();
     let Some(at) = list.iter().position(|a| a.id == id && same(a.key.as_bytes(), key.as_bytes())) else { return no(404, "gone") };
-    if *ask.method() == Method::Delete {
+    if ask.method == "DELETE" {
         let a = list.remove(at);
         drop(list);
         tell(app, "hq-join-over", &serde_json::json!({ "id": a.id }).to_string());
@@ -246,11 +247,11 @@ fn join(app: &AppHandle, asking: &Mutex<Vec<Asking>>, ask: &mut Request, path: &
 }
 
 /// What to call it: its name in Tailscale, else what its browser says it is.
-fn named(ask: &Request) -> (String, String) {
-    let agent = head(ask, "User-Agent").unwrap_or("");
+fn named(ask: &Head) -> (String, String) {
+    let agent = ask.get("User-Agent").unwrap_or("");
     let has = |w: &str| agent.contains(w);
     let (name, kind) = if has("iPad") || has("Tablet") { ("Tablet", "phone") } else if has("iPhone") || has("Android") { ("Phone", "phone") } else { ("PC", "desktop") };
-    let from = head(ask, "X-Forwarded-For").and_then(|f| f.split(',').next()).map(str::trim).filter(|f| f.parse::<std::net::IpAddr>().is_ok());
+    let from = ask.get("X-Forwarded-For").and_then(|f| f.split(',').next()).map(str::trim).filter(|f| f.parse::<std::net::IpAddr>().is_ok());
     let own = from.and_then(super::tailscale::name_of);
     (own.unwrap_or_else(|| name.into()), kind.into())
 }

@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-use super::http::{Head, Host, Http};
+use super::http::{Head, Host, Http, Limits};
 use super::{crypto, now_ms, Answer, Ask};
 use crate::{config, Shell};
 
@@ -20,7 +20,8 @@ use crate::{config, Shell};
 /// Bento on a server), so one plugin does for both.
 const KEY: &str = "X-Bento-Key";
 const PORTS: std::ops::Range<u16> = 47831..47841;
-const MOST_BYTES: usize = 24 * 1024 * 1024;
+/// (Two at once: the windows of Bento always have one part of the server for themselves.)
+const LIMITS: Limits = Limits { bytes: 24 * 1024 * 1024, open: 16, at_once: 2, silent: Duration::from_secs(15), whole: Duration::from_secs(120) };
 /// Keys that were made and never used go when there are more than so many.
 const MOST_UNUSED: usize = 3;
 
@@ -51,7 +52,7 @@ impl Door {
     /// `was`: the port of before, which stands in the settings of the agents.
     pub fn open(app: &AppHandle, was: Option<u16>) -> Result<Self, String> {
         let host = Arc::new(Agents { app: app.clone() });
-        let at = |p: u16| Http::open(p, MOST_BYTES, host.clone()).ok();
+        let at = |p: u16| Http::open(p, LIMITS, host.clone()).ok();
         let found = match was {
             // (Just closed, or an older Bento is still going: a moment.)
             Some(p) => (0..10).find_map(|n| {
@@ -110,8 +111,9 @@ impl Host for Agents {
 
     fn answer(&self, head: Head, body: Vec<u8>) -> Answer {
         let shell = self.app.state::<Shell>();
-        // (Turned off while this one was on its way.)
-        if !shell.config.lock().unwrap().agents {
+        // (Turned off, or its key removed, while this one was on its way.)
+        let on = shell.config.lock().unwrap().agents;
+        if !on || (head.target == "/mcp" && !known(&self.app, &head)) {
             return plain(503, "Bento lets no agents in now.");
         }
         let Some(local) = shell.local.lock().unwrap().clone() else { return plain(503, "Bento is starting.") };

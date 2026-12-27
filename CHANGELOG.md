@@ -2,6 +2,11 @@
 
 One section for each day, newest first. Each change shows the version it came with (for example `2.0`), the newest version first. Labels: `NEW` a new feature, `IMPROVED` a feature that works better, `FIXED` a problem that is gone. Each line is short: what changed, in a few plain words. A change only for the desktop or only for Android says so after its version (`Desktop`, `Android`).
 
+## 27 December 2026 - Version 2.13
+
+`IMPROVED`
+- `2.13` `Desktop` **"Use Bento on my other devices" is safer.** No other program on your PC can stop it.
+
 ## 26 December 2026 - Version 2.12
 
 `NEW`

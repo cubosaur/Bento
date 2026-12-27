@@ -11,7 +11,7 @@ Bento is one page (React, `src/`), one server (`worker/`) and two apps around th
 | `worker/` | The server: `index.ts` has every route, `merge.ts` puts two devices together, `move.ts` moves the data. `agents.ts` is the door for agents (`/mcp`): `agentRead.ts`, `agentChange.ts` and `agentCanvas.ts` have their tools, `agentPrivate.ts` has the journal and Health, `canvasView.ts` shows them a canvas, `upload.ts` takes in their pictures, `agentWrite.ts` saves what they change, with Undo |
 | `shared/` | Used by the page and the server: dates, events, tasks and their sub-tasks, repeats, calendar files, notes as Markdown, routines, measures of Fitness |
 | `migrations/` | The tables, one file for each change. A file that is out never changes |
-| `desktop/` | The Windows app (Tauri). `src/local/` runs `worker/` on the PC, on a SQLite file. There `agents.rs` is the door for agents, `pictures.rs` makes their pictures ready and `camera.rs` takes the picture of a canvas |
+| `desktop/` | The Windows app (Tauri). `src/local/` runs `worker/` on the PC, on a SQLite file. There `devices.rs` is the door for the person's other devices and `agents.rs` the one for agents, both on `http.rs`; `pictures.rs` makes their pictures ready and `camera.rs` takes the picture of a canvas |
 | `android/` | The Android app (Tauri and Kotlin) |
 | `plugin/` | The plugin for Claude Code: the connection, and a skill that says how to work with a Bento. `.claude-plugin/` offers it |
 | `scripts/` | Everything `npm run` calls |
@@ -22,7 +22,7 @@ Bento is one page (React, `src/`), one server (`worker/`) and two apps around th
 
 ## Try it
 
-`npm run demo` starts Bento with a made-up person in it. `npm run build` checks the types and the walls between the plugins. `cargo test` in `desktop/src-tauri` starts a Bento on a PC: run it after a change of `worker/`, `migrations/` or `desktop/`. More in [docs/build.md](docs/build.md).
+`npm run demo` starts Bento with a made-up person in it. `npm run build` checks the types and the walls between the plugins. `cargo test` in `desktop/src-tauri` starts a Bento on a PC: run it after a change of `worker/`, `migrations/` or `desktop/`. The workflow Installer installs a released Bento on an empty Windows and uses it. More in [docs/build.md](docs/build.md).
 
 Look at a change of the page at 1280 × 800 and at 375 × 780, dark and light.
 

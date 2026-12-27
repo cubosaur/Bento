@@ -43,7 +43,6 @@ aes-gcm = "0.10"
 getrandom = "0.3"
 base64 = "0.22"
 # The person's other devices: the door on this PC, and the code to scan.
-tiny_http = "0.12"
 qrcodegen = "1"
 # A picture that an agent sends (src/local/pictures.rs).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

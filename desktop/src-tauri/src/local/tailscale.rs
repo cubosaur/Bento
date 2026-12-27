@@ -113,6 +113,6 @@ pub fn stop(address: &str) {
 /// The name of the device with this address in the network, "laptop".
 pub fn name_of(ip: &str) -> Option<String> {
     let said = json(&["whois", "--json", ip])?;
-    let name = said["Node"]["ComputedName"].as_str().or(said["Node"]["Name"].as_str()?.split('.').next())?;
+    let name = said["Node"]["ComputedName"].as_str().or_else(|| said["Node"]["Name"].as_str()?.split('.').next())?;
     (!name.is_empty()).then(|| name.chars().take(60).collect())
 }
