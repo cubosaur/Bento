@@ -59,7 +59,7 @@ import {
   type Point,
   type Rect,
 } from '../../../shared/canvas/geometry';
-import { exitElements, glideFrames, glideFrom, markFresh, type Was } from './motion';
+import { exitElements, FOLLOW_DRAG, glideFrames, glideFrom, markFresh, type Was } from './motion';
 import { DEFAULT_FONT, fontsVersion, loadFont } from './fonts';
 import { ImageInserter, linksIn } from './images';
 import { widthsOf } from '../../../shared/canvas/palette';
@@ -788,7 +788,7 @@ export class Editor {
     const { patches, wait } = carry(g.carry, dx, dy, this.camera.value.z, performance.now());
     for (const [id, el] of g.orig) patches.set(id, movedProps(el, dx, dy));
     const has = new Map<string, string>();
-    for (const { at } of g.carry.groups) if (at) has.set(at, 'drag');
+    for (const { at } of g.carry.groups) if (at) has.set(at, FOLLOW_DRAG);
     if (has.size !== this.following.value.size || [...has.keys()].some((id) => !this.following.value.has(id))) this.following.set(has);
     // The frame it comes into from elsewhere is lit.
     this.frameTarget.set(g.carry.groups.map((c) => c.over?.id ?? c.at).find((id, i) => id && id !== g.carry.groups[i]!.home) ?? null);

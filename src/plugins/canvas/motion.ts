@@ -2,7 +2,9 @@
 // come back (eraser, Delete, Undo, Redo). The rest is CSS (canvas.css, while <html> has
 // data-motion). The choice of the person counts (Settings, Accessibility: lib/look.ts).
 
+import type { Rect } from '../../../shared/canvas/geometry';
 import { calm } from '../../lib/look';
+import { Signal } from '../../lib/signal';
 
 /** The spring of motion.css (--m-spring), for the Web Animations API. */
 const SPRING =
@@ -27,6 +29,23 @@ export function popInIfFresh(id: string): void {
   if (!fresh.delete(id)) return;
   const node = document.querySelector(`.cv-root .world [data-id="${CSS.escape(id)}"]`);
   node?.animate([{ opacity: 0, scale: '0.6' }, { opacity: 1, scale: '1' }], { duration: 550, easing: SPRING });
+}
+
+// ---------------------------------------------------------------- frames
+
+/** What a frame goes by while it stretches with something that is dragged (Editor.following). */
+export const FOLLOW_DRAG = 'drag';
+
+/** The frames that are on their way to a new box, and where each is now: the line and the handles
+ *  around a picked one are there too (Overlay.tsx), not ahead of it. */
+export const frameShown = new Signal<ReadonlyMap<string, Rect>>(new Map());
+
+export function showFrame(id: string, box: Rect | null): void {
+  if (!box && !frameShown.value.has(id)) return;
+  const next = new Map(frameShown.value);
+  if (box) next.set(id, box);
+  else next.delete(id);
+  frameShown.set(next);
 }
 
 // ---------------------------------------------------------------- items that go, and undo

@@ -4,6 +4,7 @@
 import { useRef } from 'react';
 import type { ImageElement } from '../../../shared/canvas/model';
 import { imageUrl } from './media';
+import { frameShown } from './motion';
 import { useSignal } from '../../lib/signal';
 import { selectionBounds } from './actions';
 import type { Session } from './doc';
@@ -77,15 +78,18 @@ export function Overlay({ editor, session, bar }: { editor: Editor; session: Ses
   useStoreVersion(session);
 
   const selected = [...sel].map((id) => session.store.get(id)).filter((e) => !!e);
-  const box = selectionBounds(session, sel);
+  const moving = useSignal(frameShown);
+  const single = selected.length === 1 ? selected[0] : null;
+  /** A frame that is on its way to a new size: where it shows. */
+  const shown = single?.type === 'frame' ? moving.get(single.id) : undefined;
+  const box = shown ?? selectionBounds(session, sel);
   const sbox = box ? rectToScreen(cam, box) : null;
   const movable = selected.some((e) => !e.locked);
-  const single = selected.length === 1 ? selected[0] : null;
   // Sticky notes stay square: corners only.
   const sides = single && (single.type === 'shape' || single.type === 'frame' || single.type === 'text');
   const showHandles = sbox && movable && tool === 'select' && !crop && !editing;
   // One element: its own (rotated) box. More elements: the box around all.
-  const b = single ? boxOfElement(cam, single) : sbox ? boxOfRect(sbox) : null;
+  const b = single && !shown ? boxOfElement(cam, single) : sbox ? boxOfRect(sbox) : null;
   // One arrow: a dot at each end (drag it to move the end), no box.
   const arrow = single?.type === 'arrow' ? single : null;
   const ends = arrow ? arrowEnds(arrow, (id) => session.store.get(id)) : null;

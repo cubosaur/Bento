@@ -17,8 +17,9 @@ import type {
 } from '../../../shared/canvas/model';
 import { PREVIEW_MAX_SIDE, shortUrl } from '../../../shared/canvas/model';
 import { imageUrl, previewUrl, thumbUrl } from './media';
-import { glideUntil, motionOn, popInIfFresh } from './motion';
+import { FOLLOW_DRAG, glideUntil, motionOn, popInIfFresh, showFrame } from './motion';
 import { fontStyle, fontsVersion } from './fonts';
+import { framePad } from '../../../shared/canvas/frames';
 import { arrowEnds, type Point } from '../../../shared/canvas/geometry';
 import { useSignal } from '../../lib/signal';
 import { frameColors, ink, sticky, tint } from '../../../shared/canvas/palette';
@@ -334,12 +335,18 @@ const LinkView = memo(function LinkView({ el, cover }: { el: LinkElement; cover:
 
 // ------------------------------------------------------------------ frame
 
-/** Spring of a frame box: stiffness (1/s²) and damping (1/s). It overshoots a little. While the box
- *  follows the pointer, what is left of a jump goes quickly and without that. */
-const FRAME_K = 380;
-const FRAME_C = 24;
-const FOLLOW_K = 1100;
-const FOLLOW_C = 66;
+/** Spring of a frame box: stiffness (1/s²) and damping (1/s). It comes to rest softly, with no swing
+ *  past its place. */
+const FRAME_K = 200;
+const FRAME_C = 27;
+/** While it goes with something that is dragged, an edge may be behind by this part of the room
+ *  between the two, so it sets off and stops softly and the picture never comes out of the frame. */
+const BEHIND = 0.8;
+/** The first time, an edge has further to go: how fast (s) that shrinks to the room above. */
+const CATCH_UP = 0.11;
+
+/** Which way is out, for each edge. */
+const OUT = [-1, -1, 1, 1];
 
 interface BoxSpring {
   /** Edges left, top, right, bottom: where the box shows, its speed, where it goes. */
@@ -349,19 +356,22 @@ interface BoxSpring {
   raf: number;
   last: number;
   follow: string | undefined;
+  /** How far each edge may be behind now (what is dragged is on its way out there). */
+  behind: number[];
 }
 
 /** The box of a frame goes to a new size on a spring: it grows around a new
- *  element, and lets go of a dragged one with a bounce. It writes the style of the
- *  frame and its name directly (no render on each step). While it follows the pointer (`follow`) its
- *  edges go with it at once, however fast, and only a jump is on a spring: the frame took hold of
- *  something, or its border came to a picture. A move of the whole frame and "reduce motion": no
- *  spring. */
+ *  element, goes with a dragged one, and gets its size back when it lets go. It writes the style of the
+ *  frame and its name directly (no render on each step), and says where it is (frameShown). While a
+ *  person resizes it (`follow`), its edges are at the pointer, and only a jump is on the spring: the
+ *  border came to a picture. A move of the whole frame and "reduce motion": no spring. */
 function useFrameSpring(el: FrameElement, fs: number, follow: string | undefined, body: React.RefObject<HTMLDivElement | null>, label: React.RefObject<HTMLDivElement | null>, eps: number) {
   const st = useRef<BoxSpring | null>(null);
   useLayoutEffect(() => {
     const target = [el.x, el.y, el.x + el.w, el.y + el.h];
-    const write = (p: number[]) => {
+    /** `on`: on its way. */
+    const write = (p: number[], on = false) => {
+      showFrame(el.id, on ? { x: p[0]!, y: p[1]!, w: Math.max(0, p[2]! - p[0]!), h: Math.max(0, p[3]! - p[1]!) } : null);
       const b = body.current;
       const l = label.current;
       if (b) {
@@ -383,7 +393,7 @@ function useFrameSpring(el: FrameElement, fs: number, follow: string | undefined
     };
     if (!s || !motionOn()) {
       stop();
-      st.current = { p: target, v: [0, 0, 0, 0], t: target, raf: 0, last: 0, follow };
+      st.current = { p: target, v: [0, 0, 0, 0], t: target, raf: 0, last: 0, follow, behind: [0, 0, 0, 0] };
       write(target);
       return;
     }
@@ -392,8 +402,10 @@ function useFrameSpring(el: FrameElement, fs: number, follow: string | undefined
     const dw = target[2]! - target[0]! - (s.t[2]! - s.t[0]!);
     const dh = target[3]! - target[1]! - (s.t[3]! - s.t[1]!);
     const along = follow !== undefined && follow === s.follow;
+    const drag = follow === FOLLOW_DRAG;
+    if (drag && !along) s.behind = target.map((v, i) => Math.max(0, (v - s.p[i]!) * OUT[i]!));
     s.follow = follow;
-    if (along) s.p = s.p.map((v, i) => v + target[i]! - s.t[i]!);
+    if (along && !drag) s.p = s.p.map((v, i) => v + target[i]! - s.t[i]!);
     else if (Math.abs(dw) < 1e-6 && Math.abs(dh) < 1e-6 && performance.now() > glideUntil) {
       const dx = target[0]! - s.t[0]!;
       const dy = target[1]! - s.t[1]!;
@@ -406,26 +418,39 @@ function useFrameSpring(el: FrameElement, fs: number, follow: string | undefined
       write(target);
       return;
     }
-    write(s.p);
+    const room = framePad(el.base ?? el) * BEHIND;
+    /** What is dragged stays inside: no edge is further behind than it may be. */
+    const keepUp = () => {
+      for (let i = 0; i < 4; i++) {
+        const most = Math.max(room, s.behind[i]!);
+        if ((s.t[i]! - s.p[i]!) * OUT[i]! <= most) continue;
+        s.p[i] = s.t[i]! - most * OUT[i]!;
+        // (As fast as it can be and still stop there without a swing.)
+        s.v[i] = Math.sqrt(FRAME_K) * most * OUT[i]!;
+      }
+    };
+    if (drag) keepUp();
+    write(s.p, true);
     if (s.raf) return;
     const step = (now: number) => {
       const dt = Math.min(0.032, Math.max(0.001, (now - s.last) / 1000));
       s.last = now;
       let moving = false;
-      const [k, c] = s.follow === undefined ? [FRAME_K, FRAME_C] : [FOLLOW_K, FOLLOW_C];
       for (let i = 0; i < 4; i++) {
-        const a = k * (s.t[i]! - s.p[i]!) - c * s.v[i]!;
+        const a = FRAME_K * (s.t[i]! - s.p[i]!) - FRAME_C * s.v[i]!;
         s.v[i]! += a * dt;
         s.p[i]! += s.v[i]! * dt;
+        s.behind[i]! *= Math.exp(-dt / CATCH_UP);
         if (Math.abs(s.t[i]! - s.p[i]!) > eps || Math.abs(s.v[i]!) > eps * 20) moving = true;
       }
+      if (s.follow === FOLLOW_DRAG) keepUp();
       if (!moving) {
         s.p = [...s.t];
         s.v = [0, 0, 0, 0];
         s.raf = 0;
         delete body.current?.dataset.spring;
       } else s.raf = requestAnimationFrame(step);
-      write(s.p);
+      write(s.p, moving);
     };
     s.last = performance.now();
     s.raf = requestAnimationFrame(step);
@@ -435,8 +460,9 @@ function useFrameSpring(el: FrameElement, fs: number, follow: string | undefined
   useEffect(
     () => () => {
       if (st.current?.raf) cancelAnimationFrame(st.current.raf);
+      showFrame(el.id, null);
     },
-    [],
+    [el.id],
   );
 }
 

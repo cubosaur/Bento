@@ -2,6 +2,11 @@
 
 One section for each day, newest first. Each change shows the version it came with (for example `2.0`), the newest version first. Labels: `NEW` a new feature, `IMPROVED` a feature that works better, `FIXED` a problem that is gone. Each line is short: what changed, in a few plain words. A change only for the desktop or only for Android says so after its version (`Desktop`, `Android`).
 
+## 28 December 2026 - Version 2.17
+
+`IMPROVED`
+- `2.17` **Frames on a canvas grow and shrink more smoothly.** The line around a picked one goes with it.
+
 ## 27 December 2026 - Version 2.16
 
 `NEW`
