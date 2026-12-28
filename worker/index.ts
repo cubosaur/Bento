@@ -287,6 +287,17 @@ function isForAnother(request: Request, path: string, email: string): boolean {
   return !!meant && path !== '/api/boot' && path !== '/api/me' && meant.toLowerCase() !== encodeURIComponent(email).toLowerCase();
 }
 
+/** A page of another site, open in the same browser, wants to change something here: the browser sends
+ *  the sign-in along with what it asks, so it is refused. A browser says where a request comes from;
+ *  what is no browser (the tray of the phone) says nothing. (On a PC the doors look at it: devices.rs,
+ *  agents.rs. In local development the address of Bento is not the one of the page.) */
+function isFromElsewhere(request: Request, url: URL, env: Env): boolean {
+  if (request.method === 'GET' || request.method === 'HEAD' || typeof env.LOCAL === 'function' || isDev(request, env)) return false;
+  const origin = request.headers.get('Origin');
+  const site = request.headers.get('Sec-Fetch-Site');
+  return (origin !== null && origin !== url.origin) || (site !== null && site !== 'same-origin' && site !== 'none');
+}
+
 // ---------- items ----------
 
 interface ItemRow {
@@ -3230,6 +3241,7 @@ export default {
           return placePictures(bento, goal, sent);
         });
       }
+      if (api && !agent && isFromElsewhere(request, url, server)) return json(403, { error: 'not from a page of this Bento' });
       // The sign-in is checked for the page too, not only for the data: see the top of this file.
       let email: string;
       let env: Env;
@@ -3261,7 +3273,10 @@ export default {
           kept.headers.set('Cache-Control', isAsset ? 'private, max-age=31536000, immutable' : 'private, max-age=86400');
           return kept;
         }
-        return res;
+        // (No other site shows Bento inside of its own page, to lead a click there.)
+        const page = new Response(res.body, res);
+        page.headers.set('X-Frame-Options', 'DENY');
+        return page;
       }
       if (isForAnother(request, pathname, email)) return json(403, { error: 'another person is signed in', another: true });
       return await handleApi(request, env, email);

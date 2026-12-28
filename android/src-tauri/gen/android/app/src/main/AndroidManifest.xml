@@ -9,8 +9,10 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- Bento: a phone app (no Android TV). The window turns with the phone and gets the room the
-         keyboard leaves (MainActivity.kt: the insets). -->
+         keyboard leaves (MainActivity.kt: the insets). No copy of the app goes to the backup of the
+         phone at Google: the sign-in and the copy of the weeks are in its data. -->
     <application
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.bento_android"

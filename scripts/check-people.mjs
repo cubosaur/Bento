@@ -156,6 +156,15 @@ try {
   check('the start tells who is signed in all the same', (await ask(SAM, 'GET', '/api/boot', undefined, { headers: { 'X-Bento-For': encodeURIComponent(ALEX) } })).json?.email === SAM);
   check('their own page is answered', (await ask(SAM, 'GET', '/api/weeks', undefined, { headers: { 'X-Bento-For': encodeURIComponent(SAM) } })).status === 200);
 
+  // ---------- a page of another site ----------
+  // (As a browser sends it without asking first: the sign-in goes along.)
+  const other = { Origin: 'https://elsewhere.example.net', 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'text/plain' };
+  const wrote = async () => (await ask(SAM, 'GET', `/api/cycle?from=${monday}&to=${today}&today=${today}`)).text;
+  const before = await wrote();
+  const tries = await Promise.all([other, { ...other, Origin: 'null' }, { 'Sec-Fetch-Site': 'same-site' }].map((headers) => ask(SAM, 'POST', '/api/cycle/delete', {}, { headers })));
+  check('a page of another site changes nothing', tries.every((r) => r.status === 403) && (await wrote()) === before, tries.map((r) => r.status).join());
+  check('the own page does', (await ask(SAM, 'POST', '/api/agents/doors', { what: 'journal', open: false }, { headers: { Origin: HOME, 'Sec-Fetch-Site': 'same-origin' } })).status === 200);
+
   // ---------- agents ----------
   const mcp = async (who, method, params) => ask(who, 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params }, { at: `https://${AGENTS}`, aud: 'agents', headers: { Accept: 'application/json, text/event-stream' } });
   await ask(ALEX, 'PUT', '/api/prefs', { set: { 'agents.on': true } });
