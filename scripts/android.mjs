@@ -150,15 +150,59 @@ function install(serial, apk) {
 
 // ---------------------------------------------------------------- builds
 
+/** For each target: its name for Rust, for Android and for the Gradle plugin of the app. */
+const TARGETS = {
+  aarch64: ['aarch64-linux-android', 'arm64-v8a', 'arm64'],
+  x86_64: ['x86_64-linux-android', 'x86_64', 'x86_64'],
+  armv7: ['armv7-linux-androideabi', 'armeabi-v7a', 'arm'],
+  i686: ['i686-linux-android', 'x86', 'x86'],
+};
+
+/** May this PC make symbolic links? (Windows allows it in its Developer Mode only.) */
+function canLink() {
+  if (process.platform !== 'win32') return true;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bento-'));
+  try {
+    fs.symlinkSync(path.join(dir, 'a'), path.join(dir, 'b'), 'file');
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The same without links: the Tauri CLI builds each library and stops where it would link it into the
+ *  Android project. It is copied there, and Gradle packs it. (The CLI copies by itself from 2.13 on:
+ *  with that one this can go.) */
+function buildWithCopies({ kind, targets, args, extraEnv }) {
+  const gen = path.join(root, 'android/src-tauri/gen/android');
+  const libs = path.join(gen, 'app/src/main/jniLibs');
+  fs.rmSync(libs, { recursive: true, force: true });
+  console.log('== No symbolic links on this PC: the libraries are copied. (An error about the developer mode below is expected.)');
+  for (const target of targets) {
+    const [rust, abi] = TARGETS[target];
+    const lib = path.join(root, 'android/src-tauri/target', rust, kind, 'libbento_android.so');
+    fs.rmSync(lib, { force: true });
+    run(process.execPath, [TAURI, ...args, '--target', target], { cwd: path.join(root, 'android'), extraEnv, allowFail: true });
+    if (!fs.existsSync(lib)) stop(`the library for ${target} was not built.`);
+    fs.mkdirSync(path.join(libs, abi), { recursive: true });
+    fs.copyFileSync(lib, path.join(libs, abi, path.basename(lib)));
+  }
+  const Kind = kind[0].toUpperCase() + kind.slice(1);
+  const names = (i) => targets.map((target) => TARGETS[target][i]).join(',');
+  run(path.join(gen, bat('gradlew')), [`assembleUniversal${Kind}`, '-x', `rustBuildUniversal${Kind}`, `-PtargetList=${targets.join(',')}`, `-PabiList=${names(1)}`, `-ParchList=${names(2)}`], { cwd: gen, extraEnv });
+}
+
 /** Build the APK with the Tauri CLI (it builds the Rust library and runs Gradle). */
 function build({ release, targets, devUrl }) {
-  const args = ['android', 'build', '--apk', '--target', ...targets];
-  if (!release) args.push('--debug');
+  const args = ['android', 'build', '--apk', ...(release ? [] : ['--debug'])];
   console.log(`== Build ${release ? 'release' : 'debug'} APK (${targets.join(', ')})${devUrl ? `, page ${devUrl}` : ''}`);
   // HQ_DEV_URL: the page of the local test server, only in a debug build (src-tauri/src/lib.rs).
   const extraEnv = { HQ_DEV_URL: devUrl ?? '' };
-  run(process.execPath, [TAURI, ...args], { cwd: path.join(root, 'android'), extraEnv });
   const kind = release ? 'release' : 'debug';
+  if (canLink()) run(process.execPath, [TAURI, ...args, '--target', ...targets], { cwd: path.join(root, 'android'), extraEnv });
+  else buildWithCopies({ kind, targets, args, extraEnv });
   const out = path.join(root, 'android/src-tauri/gen/android/app/build/outputs/apk/universal', kind, `app-universal-${kind}${release ? '-unsigned' : ''}.apk`);
   if (!fs.existsSync(out)) stop(`no APK at ${out}.`);
   return out;

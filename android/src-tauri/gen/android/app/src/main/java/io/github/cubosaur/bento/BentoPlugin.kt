@@ -25,7 +25,11 @@ import org.json.JSONObject
 
 /** What Rust asks of Android (src-tauri/src/lib.rs: `native`). */
 @TauriPlugin
-class BentoPlugin(private val activity: Activity) : Plugin(activity) {
+class BentoPlugin(private val first: Activity) : Plugin(first) {
+  /** The window that shows. Android makes it anew when the font size of the phone changes, and this
+   *  plugin was given the first one. */
+  private val activity: Activity get() = MainActivity.live?.get() ?: first
+
   /** The server the person chose, at each start: for the widgets, the tray and Downloads. */
   @Command
   fun home(invoke: Invoke) {

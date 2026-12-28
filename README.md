@@ -50,7 +50,6 @@ The Android app needs a PC with Bento, or [a server of your own](docs/own-server
 
 ## What comes next
 
-- A server for Linux, Mac and NAS
 - Reminders on the phone while Bento is closed
 - A small window that stays on top, for a canvas
 - A signed installer

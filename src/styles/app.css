@@ -1303,8 +1303,14 @@ kbd {
 [data-icon='menu'] .m2 {
   transform-origin: 4px 12px;
 }
-:is(.icon-btn:hover, .icon-btn.active) > [data-icon='menu'] .m2 {
+.icon-btn.active > [data-icon='menu'] .m2 {
   transform: scaleX(0.62);
+}
+/* (Not to a finger, which would leave it so.) */
+@media (hover: hover) {
+  .icon-btn:hover > [data-icon='menu'] .m2 {
+    transform: scaleX(0.62);
+  }
 }
 /* The Windows app: no Windows title bar, the page moves the window and draws its buttons. */
 .titlebar.desktop {

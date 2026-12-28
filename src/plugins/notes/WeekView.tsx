@@ -15,6 +15,7 @@ import { describe } from './repeat';
 import { toast } from '../../lib/signal';
 import { suggestTag } from '../../lib/tagMemory';
 import { toggleFold, unfold, useFolded } from './taskFold';
+import { setTyping, typing } from './typing';
 import { findTagByName, useTags, type TagTree } from '../../lib/tags';
 import { useWeek, type Week } from './useWeek';
 
@@ -309,7 +310,12 @@ function ItemRow({ item, week, tags, picked, child, fold, onNext }: { item: Item
 /** The line at the end of a day, or under the sub-tasks of a task (`parent`, 1.44). Type "#" and
  *  a few letters to tag the item. */
 function AddLine({ day, label, week, tags, parent }: { day: string; label: string; week: Week; tags: TagTree; parent?: Item }) {
-  const [text, setText] = useState('');
+  const line = parent?.id ?? day;
+  const [text, write] = useState(() => typing(line));
+  const setText = (next: string) => {
+    write(next);
+    setTyping(line, next);
+  };
   const [tagId, setTagId] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   // The word at the end of the line, when it starts with #: the tags that fit it.

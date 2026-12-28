@@ -43,6 +43,9 @@ class MainActivity : TauriActivity() {
     /** The window of the app while it is alive: its page tells the widgets (WidgetSync.kt). */
     @Volatile var live: WeakReference<MainActivity>? = null
 
+    /** This process has had a window (onCreate). */
+    private var used = false
+
     /** A widget opened the app (Widgets.kt): the page shows what it asked for (src/App.tsx). */
     private const val OPEN_PAGE = "(function(w){var f=window.__bentoOpen;return typeof f==='function'&&f(w)?'yes':'no'})"
 
@@ -131,6 +134,14 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Rust makes its window for the first activity of a process, and ends the app when that one goes.
+    // A start that clears the task (Android opens an app again that was updated while it showed)
+    // makes a second one next to it, which would end with the first: it gets a process of its own.
+    if (used && savedInstanceState == null) {
+      startActivity(Intent.makeRestartActivityTask(componentName).putExtras(intent))
+      Runtime.getRuntime().exit(0)
+    }
+    used = true
     // The page goes to the edges of the screen, under bars that are clear, with icons for the
     // look of the phone (the page then sets them for its own look: bars in BentoPlugin.kt); the
     // padding below keeps it out from under them.
@@ -220,6 +231,10 @@ class MainActivity : TauriActivity() {
    * "Cannot connect" also when Bento could be reached but its page did not load (the connection
    * broke, or only half of the network is there): not the error page of the WebView, but the
    * local page, which tries again by itself. The client of Wry stays in charge of everything else.
+   *
+   * An error alone does not say that. The WebView also reports it for the page when the service
+   * worker (src/sw/sw.js) asked the server in vain and then opens the page it kept, or has opened it
+   * seconds ago. So `ifErrorPage` looks what is in the window.
    */
   private fun watchLoads(webView: WebView) {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_CLIENT)) return
@@ -237,7 +252,7 @@ class MainActivity : TauriActivity() {
         if (!failed && !isLocal(url)) failures = 0
         // A page of Bento (or the sign-in) is there: show it. The local page: a little later, when
         // Bento did not come at once.
-        if (isLocal(url)) view.postDelayed({ show() }, 900) else show()
+        if (isLocal(url)) view.postDelayed({ show() }, 900) else if (!failed) show()
         // What was shared to the tray while the sign-in was over (ShareToTray.kt).
         if (WidgetStore.fromBento(this@MainActivity, url)) TraySend.now(applicationContext)
         wry.onPageFinished(view, url)
@@ -246,10 +261,19 @@ class MainActivity : TauriActivity() {
         wry.onReceivedError(view, request, error)
         if (!request.isForMainFrame || isLocal(request.url.toString()) || failed) return
         failed = true
+        ifErrorPage(view)
+      }
+    }
+  }
+
+  /** The local page in the place of the error page of the WebView, if that comes within three seconds. */
+  private fun ifErrorPage(view: WebView, tries: Int = 60) {
+    view.evaluateJavascript("location.protocol") { at ->
+      if (at?.trim('"') == "chrome-error:") {
         show()
         view.stopLoading()
         view.loadUrl("http://tauri.localhost/index.html#offline=${failures++}")
-      }
+      } else if (tries > 0) view.postDelayed({ ifErrorPage(view, tries - 1) }, 50)
     }
   }
 
