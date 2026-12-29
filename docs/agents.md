@@ -48,7 +48,7 @@ Any agent that speaks MCP over HTTP can come in. On a PC it needs the address an
 It has the connection, and a skill that says how to work with Bento well. Take it in place of the command:
 
 ```
-/plugin marketplace add cubosaur/bento
+/plugin marketplace add cubosaur/Bento
 /plugin install bento@bento
 ```
 

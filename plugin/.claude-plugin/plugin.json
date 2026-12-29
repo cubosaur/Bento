@@ -2,8 +2,8 @@
   "name": "bento",
   "description": "Reads and changes your Bento: tasks, calendar, notes, routines and canvases.",
   "author": { "name": "Angelo Tsiflas" },
-  "homepage": "https://github.com/cubosaur/bento/blob/main/docs/agents.md",
-  "repository": "https://github.com/cubosaur/bento",
+  "homepage": "https://github.com/cubosaur/Bento/blob/main/docs/agents.md",
+  "repository": "https://github.com/cubosaur/Bento",
   "license": "MIT",
   "userConfig": {
     "address": {

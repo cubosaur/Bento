@@ -5,8 +5,8 @@ Bento also runs on [Cloudflare](https://www.cloudflare.com), so no PC has to be 
 1. **Get the code.**
 
    ```sh
-   git clone https://github.com/cubosaur/bento.git
-   cd bento
+   git clone https://github.com/cubosaur/Bento.git
+   cd Bento
    npm install
    npx wrangler login
    ```

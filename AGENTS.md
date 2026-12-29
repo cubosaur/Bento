@@ -33,7 +33,7 @@ Bento is one page (React, `src/`), one server (`worker/`) and two apps around th
 | `npm run build` | The types and the walls between the plugins. Must pass |
 | `cargo test` in `desktop/src-tauri` | A Bento on a PC: after a change of `worker/`, `migrations/` or `desktop/` |
 | `npm run check:people` | Two people on one server, with real sign-ins: after a change of the routes, `fetch` or `scheduled` in `worker/index.ts`, of `people.ts`, `access.ts` or `wrangler.jsonc`. A new `GET` route goes into its `reads` |
-| `npm run pictures` | The pictures of the docs, from the made-up data. They are taken, never edited. A new page gets a line in `PAGES` of `scripts/pictures.mjs` |
+| `npm run pictures` | The pictures of the docs, from the made-up data. They are taken, never edited. A new page gets a line in `PAGES` of `scripts/pictures.mjs`. The moving ones are in `FILMS`: one that is there is made anew only by its name (`npm run pictures -- board`) |
 
 The two apps, the installer and the emulator: [docs/build.md](docs/build.md), and "The apps" below.
 

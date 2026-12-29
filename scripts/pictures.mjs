@@ -94,6 +94,177 @@ const FILMS = [
     },
   ],
   [
+    'week',
+    'mid',
+    async (p) => {
+      await p.click(`document.querySelector('.wn-new')`);
+      await wait(500);
+      await p.type('Offsite');
+      await p.key('Enter');
+      await wait(200);
+      const lines = ['- Train at 08:12', 'Rooms for nine', 'Ask Kim about dinner'];
+      for (const text of lines) {
+        await p.type(text);
+        await wait(200);
+        if (text !== lines.at(-1)) await p.key('Enter');
+      }
+      await wait(300);
+      await p.key('Escape');
+      await p.drag([await p.at(`document.querySelector('.wn-card .grip')`), await p.at(`document.querySelectorAll('.wn-card')[2]`, 0.03, 0.9)], 1000);
+      await p.away();
+      await wait(1500);
+    },
+  ],
+  [
+    'calendar',
+    'mid',
+    async (p) => {
+      const block = (text) => `[...document.querySelectorAll('.blk')].find((b) => b.textContent.includes('${text}'))`;
+      const [x] = await p.at(`document.querySelectorAll('.grid-col')[3]`);
+      const [, y] = await p.at(block('Budget'), 0.5, 1);
+      const [, to] = await p.at(block('Beacon sync'), 0.5, 0);
+      await p.drag([[x, y + (to - y) * 0.42], [x, y + (to - y) * 0.8]], 800);
+      await wait(500);
+      await p.type('Coffee with Mika');
+      await wait(400);
+      await p.click(`document.querySelector('.cal-side .tag-drop')`);
+      await wait(600);
+      await p.click(`[...document.querySelectorAll('.tag-menu .tagchip, .tag-menu button')].find((b) => /Friends/.test(b.textContent))`);
+      await wait(600);
+      await p.click(`[...document.querySelectorAll('.cal-side .btn.primary')].find((b) => /Create/.test(b.textContent))`);
+      await wait(900);
+      const from = await p.at(block('Coffee'), 0.5, 0.4);
+      const [saturday] = await p.at(`document.querySelectorAll('.grid-col')[5]`);
+      await p.drag([from, [saturday, from[1] + 24]], 1000);
+      await p.away();
+      await wait(1500);
+    },
+    (p) => p.go('Calendar'),
+  ],
+  [
+    'routines',
+    'mid',
+    async (p) => {
+      for (const name of ['No phone in bed', 'Call family', 'Strength training']) {
+        await p.click(`[...document.querySelectorAll('.cs-card')].find((c) => c.textContent.includes('${name}')).querySelector('.cs-tap')`);
+        await wait(1100);
+      }
+      await wait(800);
+    },
+    (p) => p.go('Consistency'),
+  ],
+  [
+    'sketch',
+    'mid',
+    async (p) => {
+      const note = (text) => `[...document.querySelectorAll('.el')].find((e) => e.textContent.includes('${text}'))`;
+      const tool = (name) => `document.querySelector('[aria-label^="${name}"]')`;
+      const [left] = await p.at(note('Ask nine'));
+      const [right, top] = await p.at(note('Thank-you'));
+      const [, under] = await p.at(note('What went well'), 0.5, 1);
+      const step = right - left;
+      await p.drag([await p.at(note('old laptop'), 0.5, 0.75), [left + step / 2, under + step * 0.62]], 1200);
+      await wait(700);
+      await p.click(tool('Pen'));
+      await wait(400);
+      await p.click(`document.querySelectorAll('.cv-opts .color-dot')[2]`);
+      const [cx, cy] = await p.at(note('Demo for'));
+      await p.drag(Array.from({ length: 30 }, (_, i) => [cx + Math.cos(i / 4.2 - 2) * step * 0.55 * (1 + i / 300), cy + Math.sin(i / 4.2 - 2) * step * 0.53]), 1200);
+      await wait(400);
+      await p.key('Escape');
+      await wait(300);
+      await p.click(tool('Text'));
+      await wait(300);
+      await p.clickAt([left - step * 0.35, top - step * 0.95]);
+      await wait(400);
+      await p.type('And cake for all');
+      await wait(300);
+      await p.key('Escape');
+      await wait(300);
+      await p.key('Escape');
+      await p.clickAt([right - step * 2.6, top - step * 1.1]);
+      await wait(1500);
+    },
+    async (p) => (await p.go('Canvas'), await p.click(`document.querySelector('.cv-card')`), await wait(1500), await p.click(`document.querySelector('[aria-label="Minimize the tray"]')`), await p.click(`document.querySelector('[aria-label^="Hand"]')`), await p.drag([[600, 420], [600, 345]], 300), await p.click(`document.querySelector('[aria-label^="Select"]')`), await wait(500)),
+  ],
+  [
+    'pages',
+    'pc',
+    async (p) => {
+      const open = async (name) => {
+        await p.click(`document.querySelector('.tab-plus')`);
+        await wait(2600);
+        await p.click(`document.querySelector('.newtab-go[aria-label="${name}"]')`);
+        await wait(1500);
+      };
+      await open('Fitness');
+      await open('Canvas');
+    },
+    async (p) => {
+      await p.go('Settings');
+      await p.click(`[...document.querySelectorAll('.set-nav button')].find((b) => /^Appearance/.test(b.textContent))`);
+      await wait(500);
+      await p.click(`[...document.querySelectorAll('[aria-label="New tab"] button')].find((b) => /Pages/.test(b.textContent))`);
+      await wait(400);
+      await p.click(`[...document.querySelectorAll('.setv button')].find((b) => /3.3/.test(b.textContent))`);
+      await wait(400);
+      await p.go('Notes');
+    },
+  ],
+  [
+    'parts',
+    'mid',
+    async (p) => {
+      for (const name of ['Health', 'Fitness', 'Journal', 'Journal']) {
+        await p.click(`[...document.querySelectorAll('[data-plugin]')].find((c) => c.querySelector('.pl-text')?.textContent.startsWith('${name}')).querySelector('.switch')`);
+        await wait(900);
+      }
+      await wait(1000);
+    },
+    async (p) => {
+      await p.click(`document.querySelector('[aria-label="Menu"]')`);
+      await wait(400);
+      await p.click(`document.querySelector('.pin-btn')`);
+      await wait(400);
+      await p.click(`[...document.querySelectorAll('.sidebar button')].find((b) => b.textContent.trim() === 'Settings')`);
+      await wait(800);
+      await p.click(`[...document.querySelectorAll('.set-nav button')].find((b) => /^Plugins/.test(b.textContent))`);
+      await wait(600);
+      await p.ev(`document.querySelector('[data-plugin="tags"]').scrollIntoView({ block: 'start' })`);
+      await wait(400);
+    },
+  ],
+  [
+    'board',
+    'mid',
+    async (p) => {
+      const card = (text) => `[...document.querySelectorAll('.kb-card')].find((c) => c.textContent.includes('${text}'))`;
+      const column = (n, fy) => p.at(`document.querySelectorAll('.kb-col')[${n}]`, 0.5, fy);
+      await p.click(`document.querySelector('.kb-add')`);
+      await wait(300);
+      await p.type('Book the hall');
+      await wait(200);
+      await p.key('Enter');
+      await p.key('Escape');
+      await wait(500);
+      await p.drag([await p.at(card('Try it on an old laptop')), await column(3, 0.3)], 1000);
+      await wait(700);
+      await p.drag([await p.at(card('Book the hall')), await column(1, 0.2)], 1000);
+      await wait(700);
+      await p.click(card('Finish the prototype'));
+      await wait(900);
+      for (const text of ['Light look', 'Small window']) {
+        await p.click(`[...document.querySelectorAll('.kb-step')].find((s) => s.textContent.includes('${text}') || s.querySelector('input, textarea')?.value === '${text}').querySelector('.tick')`);
+        await wait(600);
+      }
+      await p.key('Escape');
+      await wait(500);
+      await p.away();
+      await wait(1500);
+    },
+    (p) => p.go('Board'),
+  ],
+  [
     'phone',
     'phone',
     async (p) => {
@@ -127,7 +298,7 @@ const HOSTING = {
   },
 };
 
-const SIZES = { pc: { width: 1280, height: 800, scale: 1.5, round: 12 }, phone: { width: 375, height: 780, scale: 2, round: 28 }, small: { width: 940, height: 600, scale: 1.5, round: 12 } };
+const SIZES = { mid: { width: 1120, height: 700, scale: 1.5, round: 12 }, pc: { width: 1280, height: 800, scale: 1.5, round: 12 }, phone: { width: 375, height: 780, scale: 2, round: 28 }, small: { width: 940, height: 600, scale: 1.5, round: 12 } };
 
 // ---------- the browser ----------
 
@@ -146,9 +317,24 @@ const before = (size) => `(() => {
 
 /** The arrow that shows where a film clicks. */
 const POINTER = `(() => { const e = document.createElement('div'); e.id = 'film-pointer'; e.style.cssText = 'position:fixed;left:0;top:0;z-index:9999;pointer-events:none;transition:transform .32s cubic-bezier(.3,.7,.3,1);transform:translate(640px,420px)'; e.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M5 2.5v17l4.6-4.3 3 6.6 3-1.4-3-6.4h6.3z" fill="#fff" stroke="#111" stroke-width="1.4"/></svg>'; document.documentElement.append(e); })()`;
+/** What a film changes stays in its window: Bento takes the server for away, and sends nothing. So the
+ *  next film finds everything as it was. Only the settings and the plugins get an answer: without one
+ *  the pages would say that they are offline. */
+const APART = `(() => {
+  const ask = window.fetch;
+  let n = 1e6;
+  window.fetch = (what, how) => {
+    if ((how?.method ?? what?.method ?? 'GET') === 'GET') return ask(what, how);
+    const path = String(what?.url ?? what);
+    const { set, order, off } = /prefs$|plugins$/.test(path) ? JSON.parse(how.body) : {};
+    if (path.endsWith('/api/prefs')) return Promise.resolve(Response.json(Object.fromEntries(Object.entries(set).map(([name, v]) => [name, { v, n: ++n, t: Date.now() }]))));
+    if (path.endsWith('/api/plugins')) return Promise.resolve(Response.json({ order, off }));
+    return Promise.reject(new TypeError('a film'));
+  };
+})()`;
 const FINGER = POINTER.replace(/e\.innerHTML = '.*?';/, `e.innerHTML = '<div style="width:34px;height:34px;margin:-17px;border-radius:50%;background:#8bb4ff66;border:1.5px solid #8bb4ff"></div>';`).replace('640px,420px', '190px,600px');
 
-async function browser(size, look) {
+async function browser(size, look, film = false) {
   const dir = mkdtempSync(path.join(tmpdir(), 'bento-pictures-'));
   const { width, height, scale } = SIZES[size];
   const proc = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--force-color-profile=srgb', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
@@ -183,7 +369,7 @@ async function browser(size, look) {
   await send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: size === 'phone' });
   if (size === 'phone') await send('Emulation.setTouchEmulationEnabled', { enabled: true });
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: before(size) });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: before(size) + (film ? `;${APART}` : '') });
   const media = (calm) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }, { name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
   const page = {
     size,
@@ -206,6 +392,43 @@ async function browser(size, look) {
       if (!at) throw new Error(`${size} ${look}: not there: ${what}`);
       if (await ev(`(() => { const p = document.querySelector('#film-pointer'); if (p) p.style.transform = 'translate(${at[0]}px, ${at[1]}px)'; return !!p; })()`)) await wait(420);
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+    },
+    /** The middle of a thing, or a place in it (parts of its width and height). */
+    async at(what, fx = 0.5, fy = 0.5) {
+      const at = await ev(`(() => { const e = ${what}; if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width * ${fx}, r.top + r.height * ${fy}]; })()`);
+      if (!at) throw new Error(`${size} ${look}: not there: ${what}`);
+      return at;
+    },
+    /** A click at a place of the window. */
+    async clickAt([x, y]) {
+      await ev(`(() => { const p = document.querySelector('#film-pointer'); if (p) p.style.transform = 'translate(${x}px, ${y}px)'; })()`);
+      await wait(420);
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+    },
+    /** Along these places with the button held, as a hand does it: slow at both ends. */
+    async drag(places, ms = 700) {
+      const [x0, y0] = places[0];
+      const show = (x, y) => ev(`(() => { const p = document.querySelector('#film-pointer'); if (p) p.style.transform = 'translate(${x}px, ${y}px)'; })()`);
+      const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1 });
+      await show(x0, y0);
+      await wait(420);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0 });
+      await mouse('mousePressed', x0, y0);
+      await ev(`(() => { const p = document.querySelector('#film-pointer'); if (p) p.style.transition = 'none'; })()`);
+      const steps = Math.round(ms / 25);
+      for (let i = 1; i <= steps; i++) {
+        const t = (1 - Math.cos((Math.PI * i) / steps)) / 2;
+        const k = Math.min(places.length - 2, Math.floor(t * (places.length - 1)));
+        const part = t * (places.length - 1) - k;
+        const [x, y] = [0, 1].map((a) => places[k][a] + (places[k + 1][a] - places[k][a]) * part);
+        void show(x, y);
+        await mouse('mouseMoved', x, y);
+        await wait(20);
+      }
+      const [x1, y1] = places.at(-1);
+      await wait(120);
+      await mouse('mouseReleased', x1, y1);
+      await ev(`(() => { const p = document.querySelector('#film-pointer'); if (p) p.style.transition = 'transform .32s cubic-bezier(.3,.7,.3,1)'; })()`);
     },
     /** Off everything, so nothing in the picture is lit by the pointer. */
     away: () => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: height - 1 }),
@@ -295,8 +518,9 @@ async function still(p, name) {
   await keep(`${OUT}/${name}-${p.size}-${p.look}.webp`, await sharp(await frame(await p.shot(), f)).webp({ quality: 88, effort: 5 }).toBuffer());
 }
 
-async function film(p, name, act) {
+async function film(p, name, act, open) {
   await p.start({ calm: false });
+  await open?.(p);
   await p.ev(p.size === 'phone' ? FINGER : POINTER);
   const film = await p.record();
   let frames;
@@ -305,8 +529,6 @@ async function film(p, name, act) {
     await act(p);
   } finally {
     frames = await film();
-    // (The next one finds Bento as this one did.)
-    await p.ev(`fetch('/api/weeks').then((r) => r.json()).then((w) => Promise.all(w.items.filter((i) => /^(Plan the weekend|Book the train|Find the tent)$/.test(i.text)).map((i) => fetch('/api/items/' + i.id, { method: 'DELETE' })))).then(() => 1)`);
   }
   const f = framed(p.size, p.size === 'phone' ? 420 : 1000);
   // (What did not move stays one picture, that stands longer.)
@@ -356,13 +578,13 @@ try {
     }
   };
   await Promise.all(['pc', 'phone'].flatMap((size) => looks.map((look) => run(size, look))));
-  // The films one after the other, since they change what is in Bento and want a calm computer.
-  for (const [name, size, act] of FILMS) {
+  // The films one after the other: they want a calm computer.
+  for (const [name, size, act, open] of FILMS) {
     for (const look of looks) {
       if (only.length ? !wanted(name) : existsSync(`${OUT}/${name}-${look}.webp`)) continue;
-      const p = await browser(size, look);
+      const p = await browser(size, look, true);
       try {
-        await film(p, name, act);
+        await film(p, name, act, open);
       } catch (e) {
         failed++;
         console.error(e.message);

@@ -47,6 +47,6 @@ fs.rmSync(`${exe}.sig`);
 const commit = spawnSync('git', ['log', '-1', '--format=%H', '--', '.', ':(exclude).github/workflows'], { cwd: root, encoding: 'utf8' }).stdout.trim();
 fs.writeFileSync(
   path.join(out, 'update.json'),
-  `${JSON.stringify({ version, commit, notes: notes(version, { windows: true }), pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': { signature, url: `https://github.com/cubosaur/bento/releases/download/next/Bento-setup.exe` } } }, null, 2)}\n`,
+  `${JSON.stringify({ version, commit, notes: notes(version, { windows: true }), pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': { signature, url: `https://github.com/cubosaur/Bento/releases/download/next/Bento-setup.exe` } } }, null, 2)}\n`,
 );
 console.log(`Bento ${version}: ${(fs.statSync(exe).size / 1e6).toFixed(1)} MB in desktop/release`);

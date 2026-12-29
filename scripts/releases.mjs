@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { newer, notes } from './release-notes.mjs';
 
-const REPO = process.env.GH_REPO || 'cubosaur/bento';
+const REPO = process.env.GH_REPO || 'cubosaur/Bento';
 const FILES = ['Bento-setup.exe', 'Bento.apk', 'update.json'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NEXT = 'Every version as soon as it is made, for apps with **Receive immediate updates** (Settings, About). To download Bento, take the latest release.';
