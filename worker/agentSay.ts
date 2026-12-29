@@ -32,6 +32,8 @@ export function oneOf<T extends string>(a: Args, name: string, list: readonly T[
   return a[name] as T;
 }
 export const none = (v: unknown) => typeof v === 'string' && v.trim().toLowerCase() === 'none';
+/** The colours that something can have (src/lib/colors.ts). */
+export const COLOURS = ['red', 'coral', 'orange', 'amber', 'yellow', 'lime', 'green', 'mint', 'teal', 'sky', 'blue', 'indigo', 'violet', 'purple', 'pink', 'rose', 'sand', 'grey'] as const;
 export const quote = (text: string) => `"${line(text, 120)}"`;
 export const when = (d: string, today: string) => sayDay(d, today);
 

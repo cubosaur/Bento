@@ -182,6 +182,15 @@ Every change is asked: what does this do on the phone? The same, another way, or
 - A picture is made anew before it is kept: no place, no camera (`imageWorker.ts`, and the same in `ShareToTray.kt`, `worker/upload.ts` and `pictures.rs`).
 - Left out: comments, people, a tag on a thing inside a canvas, a picture of a web page on its link.
 
+**Board (`kanban`)**
+- A card has a title, a text, sub-tasks and one label. It has no day, and nothing to do with Notes and its tasks. A board, a column, a label and a card are a row each, and a card knows only its column (`shared/kanban.ts`).
+- The last column is for what is done: its cards are dim, a new column comes before it, and a ticked card goes there and later back to where it was (`was`).
+- A board or a column that is deleted keeps what is in it: only what has a column and a board shows (`KANBAN_LIVE` in `worker/index.ts`), so one Undo brings all of it back.
+- Labels belong to one board. They are never called tags, and never mixed with them.
+- Three looks (`kanban.view`: columns, box, rows) of the same parts in `KanbanView.tsx`. What is new on a card works in all three, on the PC and on the phone.
+- In the code of agents a "board" is a canvas; these boards are `kanban` there.
+- Left out: days, pictures, numbers of cards, a limit for a column, people, comments.
+
 **Settings**
 - An option goes into the category it belongs to. Nothing is grey because Windows has notifications off: one warning (`WindowsOff`) stands over the page, and the reminders then show inside Bento.
 - What tells at a time goes through `src/lib/notify.ts`: `canTell()` first, and `oneOfAll()` where only one window may.

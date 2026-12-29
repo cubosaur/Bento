@@ -99,12 +99,13 @@ async function fill() {
     await insert('canvases', d.canvas.boards.map((b) => ({ id: b.id, name: b.name, group_id: b.group_id, tag_id: b.tag_id, locked: 0, cover: JSON.stringify(coverOf(b.els)), words: wordsOf(b.els), rev: 1, created_at: stamp(b.day), changed_at: stamp(b.day), updated_at: stamp(b.day) })));
     await insert('canvas_items', d.canvas.boards.flatMap((b) => b.els.map((el) => ({ canvas_id: b.id, id: el.id, body: JSON.stringify(el), rev: 1, deleted: 0, updated_at: stamp(b.day) }))));
     await insert('canvas_tray', d.canvas.tray.map((t) => ({ id: t.id, kind: t.kind, body: JSON.stringify(t.body), device: t.device, created_at: now })));
+    for (const part of ['boards', 'columns', 'labels', 'cards']) await insert(`kanban_${part}`, d.kanban[part].map((r) => ({ ...r, created_at: now, updated_at: now })));
     await env.DB.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').bind('fitness', JSON.stringify(d.fitness.meta)).run();
     // Agents are let in, and may change things (Settings, Agents).
     await env.DB.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').bind('prefs', JSON.stringify({ 'agents.on': { v: true, n: 1, t: 1 }, 'agents.change': { v: true, n: 2, t: 1 } })).run();
 
     await Promise.all(pictures.map(([key, bytes]) => env.MEDIA.put(key, bytes, { httpMetadata: { contentType: 'image/png' } })));
-    console.log(`The demo is filled: ${d.items.length} tasks, ${d.events.length} events, ${d.notes.length} notes, ${d.journal.length} days of the journal, ${d.fitness.activities.length} activities, ${d.canvas.boards.length} canvases.`);
+    console.log(`The demo is filled: ${d.items.length} tasks, ${d.events.length} events, ${d.notes.length} notes, ${d.journal.length} days of the journal, ${d.fitness.activities.length} activities, ${d.canvas.boards.length} canvases, ${d.kanban.boards.length} boards.`);
   } finally {
     await vite.close();
     await dispose();

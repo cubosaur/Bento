@@ -1,6 +1,6 @@
 ---
 name: bento
-description: How to work with the person's Bento (their week planner) through its MCP tools. Use it when they speak of their Bento, or ask to plan a day or a week, move or add tasks, turn meeting notes into tasks, look at or sort a canvas, add to their journal, or ask about their routines, sleep or training there.
+description: How to work with the person's Bento (their week planner) through its MCP tools. Use it when they speak of their Bento, or ask to plan a day or a week, move or add tasks, turn meeting notes into tasks, look at or sort a canvas, look after the cards of a board, add to their journal, or ask about their routines, sleep or training there.
 ---
 
 # Working with Bento
@@ -33,6 +33,13 @@ Put what belongs together into one call. It is saved together, and one Undo take
 - Say where with `in`, `right_of`, `below`. Use `x` and `y` only when no word fits.
 - Look again afterwards and put right what came out badly.
 - Pictures of this computer: `add_pictures`, then the `curl` commands it gives.
+
+## A board
+
+- `read_board` without a name says which boards there are. The last column of a board is for what is done.
+- A card has no day: what belongs to a day is a task (`change_tasks`). Ask when it is not clear which of the two they mean.
+- `sub_tasks` is the whole list each time: read the card first, and send back what should stay.
+- Labels belong to one board and are no tags. Use the ones that are there; make a new one only when the person asks for it.
 
 ## What is private
 

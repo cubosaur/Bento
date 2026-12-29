@@ -24,8 +24,8 @@ export interface AgentPrefs {
 
 /** The plugins agents can see something of, and change something of (worker/agents.ts: SEEN,
  *  CHANGED). */
-export const AGENTS_SEE = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'canvas', 'consistency', 'fitness'];
-export const AGENTS_CHANGE = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'canvas', 'consistency'];
+export const AGENTS_SEE = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'canvas', 'kanban', 'consistency', 'fitness'];
+export const AGENTS_CHANGE = ['notes', 'calendar', 'meetings', 'achievements', 'tags', 'canvas', 'kanban', 'consistency'];
 
 const KEY = 'bento.agents';
 const listOf = (all: string[], v: unknown) => (Array.isArray(v) ? all.filter((id) => v.includes(id)) : []);

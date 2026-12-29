@@ -2,6 +2,13 @@
 
 One section for each day, newest first. Each change shows the version it came with (for example `2.0`), the newest version first. Labels: `NEW` a new feature, `IMPROVED` a feature that works better, `FIXED` a problem that is gone. Each line is short: what changed, in a few plain words. A change only for the desktop or only for Android says so after its version (`Desktop`, `Android`).
 
+## 29 December 2026 - Version 2.20
+
+`NEW`
+- `2.20` **Boards for what you keep track of.** A new plugin, Board: cards in columns, from an idea to done. A card can have a text, sub-tasks and a label.
+- `2.20` **Three looks for a board.** Columns, a Bento box or rows: Settings, Plugins, Board shows a picture of each.
+- `2.20` **Claude can work on your boards, if you let it.** It reads, adds, moves and labels cards, with Undo.
+
 ## 28 December 2026 - Version 2.19
 
 `IMPROVED`

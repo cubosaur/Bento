@@ -102,3 +102,19 @@ Sleep, heart, energy and activities of your Garmin watch, by day, by week and ov
 </picture>
 
 Open space for pictures, notes, sketches and links. Press `H` on a canvas for its keys. A **frame** holds what is in it: drag its border, and it goes around every picture it touches. The **tray** holds what has no place yet: on the phone, share anything to **Add to Bento Tray**.
+
+## Board
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="pictures/board-pc-dark.webp">
+  <img src="pictures/board-pc-light.webp" alt="A board with four columns of cards">
+</picture>
+
+Cards in columns, from an idea to done. The last column is for what is done.
+
+- **A new card:** click **Add…** at the end of a column, type, Enter.
+- **Move it:** drag it. On the phone, drag its handle.
+- **Open it:** a click shows its text, its sub-tasks and its label.
+- **Labels:** each board has its own, with their colours. They are no tags.
+- **More boards:** click the name of the board.
+- **Another look:** Settings › Plugins › Board has Columns, Bento box and Rows.

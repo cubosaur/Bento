@@ -160,6 +160,10 @@ const P: Record<string, string> = {
   bolt: 'M13 3.5L5.5 13.5H11l-1 7 7.5-10H12z',
   // Consistency: a ring that closes, with a tick.
   ring: 'M20 10.6A8.2 8.2 0 1115.6 4.7M8.4 11.6l3.2 3.2L20 6.4',
+  // Board: its tab (a board of three columns), a column that is folded, and a card that has a text.
+  kanban: 'M4 4.5h16v15H4zM9.3 4.5v15M14.7 4.5v15',
+  fold: 'M7 4.5l5 5 5-5M7 19.5l5-5 5 5',
+  lines: 'M5 7h14M5 12h14M5 17h8',
   // Fitness: its tab (a watch), and what the watch measures.
   watch: 'M8.5 6.5h7a2 2 0 012 2v7a2 2 0 01-2 2h-7a2 2 0 01-2-2v-7a2 2 0 012-2zM9 6.5l.6-3h4.8l.6 3M9 17.5l.6 3h4.8l.6-3M12 9.8V12l1.6 1.2',
   heart: 'M12 19.5S4 14.8 4 9.3A4.3 4.3 0 0112 7a4.3 4.3 0 018 2.3c0 5.5-8 10.2-8 10.2z',

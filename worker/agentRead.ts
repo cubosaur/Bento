@@ -13,6 +13,7 @@ import { clockOf } from '../shared/ical';
 import { toMarkdown } from '../shared/noteText';
 import { doneIn, marksOf, periodOf, summary, type Data, type Routine } from '../shared/routines';
 import { boot, dayArg, eventsOf, get, isDay, line, many, meant, say, sayDay, span, tagArg, tagged, tagsOf, ROLES, type Bento, type Event, type Found, type Item, type Note, type Tag, type Tree } from './agentKit';
+import { boardRows, readBoard } from './agentKanban';
 import type { CanvasElement } from '../shared/canvas/model';
 import { bounds } from '../shared/canvas/geometry';
 import { viewOf } from './canvasView';
@@ -246,7 +247,7 @@ type Make = (bento: Bento) => Tool | null;
 const tool = (name: string, title: string, description: string, properties: Record<string, object>, required: string[], run: Tool['run']): Tool => ({ name, title, description, input: { type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false }, reads: true, run });
 
 const overview: Make = (bento) =>
-  tool('read_overview', 'Overview', 'What is in Bento: the tasks and meetings of today, how the week stands, the tags, and the canvases with their names. Start here.', {}, [], async () => {
+  tool('read_overview', 'Overview', 'What is in Bento: the tasks and meetings of today, how the week stands, the tags, and the canvases and boards with their names. Start here.', {}, [], async () => {
     const { today, may } = bento;
     const b = await boot(bento);
     const tree = tagsOf(bento, b);
@@ -281,6 +282,10 @@ const overview: Make = (bento) =>
       out.push('', '## Canvases, the last changed first', ...boards.map((c) => boardRow(c, groups, tree, !!bento.open.canvas)));
       if (!boards.length) out.push('None.');
       out.push('', `The tray (things without a canvas): ${tray.length ? `${many(tray.length, 'thing')}, ${many(tray.filter((t) => t.kind === 'image').length, 'picture')}` : 'empty'}.`);
+    }
+    if (may('kanban')) {
+      const rows = await boardRows(bento);
+      out.push('', '## Boards, and how many cards are in each column', ...(rows.length ? rows : ['None.']));
     }
     const priv = ([['journal', 'the journal'], ['cycle', 'Health']] as const).filter(([p]) => bento.on(p));
     if (priv.length) out.push('', `Private: ${priv.map(([p, name]) => `${name} is ${bento.open[p] ? 'open to you now (read_private)' : 'closed'}`).join(', ')}.`);
@@ -381,6 +386,7 @@ const SEARCH: { kind: Found['kind']; plugin: string; name: string }[] = [
   { kind: 'meeting', plugin: 'meetings', name: 'Meeting notes' },
   { kind: 'achievement', plugin: 'achievements', name: 'Achievements' },
   { kind: 'canvas', plugin: 'canvas', name: 'Canvases' },
+  { kind: 'card', plugin: 'kanban', name: 'Cards of boards' },
 ];
 
 const search: Make = (bento) => {
@@ -415,6 +421,7 @@ const search: Make = (bento) => {
           else if (kind === 'week') {
             for (const c of cardsOf(f.body)) if (`${c.title}\n${c.text}`.toLowerCase().includes(low)) rows.push(`- week of ${f.day}, "${c.title || '(no title)'}": ${around(c.text) || '(its title)'}`);
           } else if (kind === 'canvas') rows.push(`- "${line(f.title, 120)}"${around(f.body) ? `: ${around(f.body)}` : ''}`);
+          else if (kind === 'card') rows.push(`- ${line(f.title)} (${line(f.place, 200)})${around(f.body) ? `: ${around(f.body)}` : ''}`);
           else rows.push(`- ${f.day}${f.title ? ` ${line(f.title)}` : ''}${tagged(tree, f.tagId)}${around(f.body) ? `: ${around(f.body)}` : ''}`);
         }
         if (rows.length) out.push('', `## ${name}`, ...rows.slice(0, MOST), ...(rows.length > MOST ? [`(more: narrow it with "from" and "to")`] : []));
@@ -753,4 +760,4 @@ const changes: Make = (bento) =>
         return say(list.length ? list.flatMap((c) => [`## ${c.id}, ${when(c.at)}, ${line(c.agent, 60)}${c.undone ? ' (undone)' : ''}`, c.what, '']) : ['Agents changed nothing yet.']);
       });
 
-export const readTools = (bento: Bento): Tool[] => [overview, week, search, events, notes, canvas, view, pictures, routines, fitness, changes].map((make) => make(bento)).filter((t): t is Tool => !!t);
+export const readTools = (bento: Bento): Tool[] => [overview, week, search, events, notes, canvas, view, pictures, readBoard, routines, fitness, changes].map((make) => make(bento)).filter((t): t is Tool => !!t);

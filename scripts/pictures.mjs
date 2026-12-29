@@ -38,6 +38,7 @@ const PAGES = [
   ['fitness', 'Fitness'],
   ['canvases', 'Canvas'],
   ['canvas', 'Canvas', async (p) => (await p.click(`document.querySelector('.cv-card')`), await wait(1500))],
+  ['board', 'Board'],
   ['hosting', 'Settings', async (p) => (await p.click(`[...document.querySelectorAll('.set-nav button')].find((b) => /^Hosting/.test(b.textContent))`), await wait(600)), ['pc']],
   ['agents', 'Settings', async (p) => (await p.click(`[...document.querySelectorAll('.set-nav button')].find((b) => /^Agents/.test(b.textContent))`), await wait(1200)), ['pc']],
   ['plugins', 'Settings', async (p) => (await p.click(`[...document.querySelectorAll('.setv button')].find((b) => /^Plugins/.test(b.textContent) || b.getAttribute('aria-label') === 'Plugins')`), await wait(600))],

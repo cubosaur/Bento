@@ -608,6 +608,53 @@ function canvases(today, keysFor) {
   return { groups, boards, tray };
 }
 
+// ---------- the boards ----------
+
+/** Each: its name, its columns, its labels (name, colour), and its cards: the column, the title, the label
+ *  (by its place), the sub-tasks ("+": done), a text. */
+const BOARDS = [
+  ['atlas', 'Project Atlas', ['To do', 'Doing', 'Waiting', 'Done'], [['Design', 'violet'], ['Website', 'blue'], ['Research', 'green'], ['Print', 'orange']], [
+    [0, 'Write the launch checklist', 1, ['Texts', 'Pictures in both looks', 'Who answers questions']],
+    [0, 'Ask nine people again', 2],
+    [0, 'Short film of the first minute', 0, [], '30 seconds, no sound.'],
+    [0, 'Posters for the hall', 3],
+    [0, 'Thank-you lunch'],
+    [1, 'Finish the prototype', 0, ['+Empty states', '+Keyboard shortcuts', 'Light look', 'Small window']],
+    [1, 'Texts for the website', 1, ['+Front page', 'Questions and answers', 'About'], 'Short sentences. No word that needs a second look.'],
+    [1, 'Try it on an old laptop', 2],
+    [2, 'Logo in the colours of the printer', 3, [], 'The print shop looks at it.'],
+    [2, 'Answer about the hall'],
+    [3, 'Questions for the interviews', 2],
+    [3, 'Names of the alerts', 0],
+    [3, 'Icons', 0, ['+Sidebar', '+Phone']],
+    [3, 'Plan on one page', 1],
+  ]],
+  ['room', 'Living room', ['Ideas', 'To buy', 'At home'], [['Light', 'yellow'], ['Plants', 'lime']], [
+    [0, 'A shelf over the door'],
+    [0, 'Warm light, not cold', 0],
+    [0, 'Herbs at the window', 1],
+    [1, 'Paper lamp', 0, ['+Measure the ceiling', 'Pick the size']],
+    [1, 'Paint', null, [], 'Two tins. The soft white one.'],
+    [2, 'Green chair'],
+  ]],
+  ['books', 'Books', ['Want to read', 'Reading', 'Read'], [], [
+    [0, 'A book about maps'],
+    [0, 'Short stories for the train'],
+    [1, 'The history of tea', null, [], 'Page 112.'],
+    [2, 'How bridges stand'],
+  ]],
+];
+
+function kanban() {
+  const all = (make) => BOARDS.flatMap(([key, ...rest]) => make(`demo-kb-${key}`, ...rest));
+  return {
+    boards: BOARDS.map(([key, name], i) => ({ id: `demo-kb-${key}`, name, sort: i + 1 })),
+    columns: all((id, _, columns) => columns.map((name, i) => ({ id: `${id}-c${i}`, board_id: id, name, sort: i + 1 }))),
+    labels: all((id, _, __, labels) => labels.map(([name, color], i) => ({ id: `${id}-l${i}`, board_id: id, name, color, sort: i + 1 }))),
+    cards: all((id, _, __, ___, cards) => cards.map(([column, title, label = null, steps = [], text = ''], i) => ({ id: `${id}-k${i}`, column_id: `${id}-c${column}`, title, text, steps: JSON.stringify(steps.map((s, k) => ({ id: `s${k}`, text: s.replace('+', ''), done: s[0] === '+' }))), label_id: label === null ? null : `${id}-l${label}`, was: null, sort: i + 1 }))),
+  };
+}
+
 /** Everything, for a person whose day is `today` and whose clock says `nowMin`. `keysFor(n)`: n keys
  *  for the order on a canvas, from the back to the front. */
 export function demo(today, nowMin, keysFor) {
@@ -623,5 +670,6 @@ export function demo(today, nowMin, keysFor) {
     consistency: consistency(today, dice(47)),
     fitness: fitness(today, nowMin, dice(59)),
     canvas: canvases(today, keysFor),
+    kanban: kanban(),
   };
 }

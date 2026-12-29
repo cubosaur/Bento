@@ -1664,6 +1664,13 @@ kbd {
   background: var(--panel-2);
   color: var(--gd6);
 }
+/* The same window with a board in it (plugins/kanban/settings.tsx). */
+.kb-pre {
+  display: block;
+  width: 100%;
+  height: 196px;
+  padding: 4px 8px;
+}
 .newtab-pre-bar {
   height: 17px;
   padding-left: 9px;
@@ -2877,6 +2884,7 @@ body.resizing-split * {
 .cy-cap,
 .ft-cap,
 .cs-run-h,
+.kb-cap,
 .ti-day h4 {
   font-family: inherit;
   font-size: 11px;
@@ -7412,7 +7420,7 @@ button.cs-card:hover {
 :root[data-contrast='more'] .note-points.empty li:only-child::after {
   color: var(--gb4);
 }
-:root[data-contrast='more'] :is(.pg-h .month, .page-line .month, .week-no, .ti-day h4, .jr-day:not(.today), .pl-sec h4, .dnum, .month-h, .note-when, .mn-dnum, .ft-cap, .cs-run-h) {
+:root[data-contrast='more'] :is(.pg-h .month, .page-line .month, .week-no, .ti-day h4, .jr-day:not(.today), .pl-sec h4, .dnum, .month-h, .note-when, .mn-dnum, .ft-cap, .cs-run-h, .kb-cap) {
   color: var(--gf2);
 }
 :root[data-contrast='more'] :is(.note-points li::before, .wn-text li::before) {

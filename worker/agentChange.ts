@@ -15,7 +15,8 @@ import { marksOf, type Data, type Routine } from '../shared/routines';
 import { changeItem, moveItem, prune, settle, type ItemChange, type TaskState } from '../shared/tasks';
 import { CanvasDeletes, canvasTools } from './agentCanvas';
 import { boot, eventsOf, get, line, sayDay, tagged, tagsOf, ROLES, type Bento, type Boot, type Event, type Item, type Note } from './agentKit';
-import { day, done, each, has, listOf, MOST, none, oneOf, partsOf, pick, quote, remembered, replaced, tagOf, when, words, type Args } from './agentSay';
+import { COLOURS, day, done, each, has, listOf, MOST, none, oneOf, partsOf, pick, quote, remembered, replaced, tagOf, when, words, type Args } from './agentSay';
+import { KANBAN_KINDS, KanbanDeletes, kanbanTools } from './agentKanban';
 import type { Part } from './agentWrite';
 import { type Content, type Tool, ToolError } from './mcp';
 
@@ -569,7 +570,6 @@ async function changeEvents(bento: Bento, args: Args): Promise<Content[]> {
 
 // ---------- tags ----------
 
-const COLOURS = ['red', 'coral', 'orange', 'amber', 'yellow', 'lime', 'green', 'mint', 'teal', 'sky', 'blue', 'indigo', 'violet', 'purple', 'pink', 'rose', 'sand', 'grey'] as const;
 const TAG: Record<string, object> = {
   tag: TEXT('The tag to change, such as "Garden" or "Home › Garden". Leave it out for a new one.'),
   name: TEXT('Its new name; for a new tag, its name.'),
@@ -720,6 +720,7 @@ const KINDS: { kind: string; plugin: string }[] = [
   { kind: 'routine', plugin: 'consistency' },
   { kind: 'thing on a canvas', plugin: 'canvas' },
   { kind: 'canvas', plugin: 'canvas' },
+  ...KANBAN_KINDS.map((kind) => ({ kind, plugin: 'kanban' })),
 ];
 
 async function deleteThings(bento: Bento, kinds: string[], fields: Record<string, object>, args: Args): Promise<Content[]> {
@@ -730,6 +731,7 @@ async function deleteThings(bento: Bento, kinds: string[], fields: Record<string
   const tasks = new Tasks(bento);
   const weeks = new Map<string, { body: string; cards: Card[]; next: Card[] }>();
   const canvases = new CanvasDeletes(bento);
+  const boards = new KanbanDeletes(bento);
   const gone = new Set<string>();
   const once = (id: string, name: string) => {
     if (gone.has(id)) throw new ToolError(`${name} is there twice.`);
@@ -792,6 +794,8 @@ async function deleteThings(bento: Bento, kinds: string[], fields: Record<string
       const on = words(c, 'canvas', 120);
       if (!on) throw new ToolError('On which "canvas"? Give its name.');
       what.push(await canvases.thing(on, name));
+    } else if (KANBAN_KINDS.includes(kind as never)) {
+      what.push(await boards.gone(kind as (typeof KANBAN_KINDS)[number], name, words(c, 'board', 200)));
     } else {
       const r = findRoutine((await routinesOf(bento)).routines.filter((x) => !(x.until && x.until <= today)), name);
       once(r.id, quote(r.name));
@@ -801,7 +805,7 @@ async function deleteThings(bento: Bento, kinds: string[], fields: Record<string
     }
   });
   for (const [monday, w] of weeks) parts.push({ kind: 'week', id: monday, name: `the notes of week ${weekNumber(monday)}`, before: w.body, after: saved(w.next) });
-  return done(bento, [...tasks.parts(), ...canvases.parts(), ...parts], what);
+  return done(bento, [...tasks.parts(), ...canvases.parts(), ...boards.parts(), ...parts], what);
 }
 
 // ---------- the list ----------
@@ -830,6 +834,7 @@ export function changeTools(bento: Bento): Tool[] {
   if (may('tags')) add('change_tags', 'Change tags', 'Adds tags, and renames, colours or moves them.', 'changes', TAG, (a) => changeTags(bento, a));
   if (may('consistency')) add('change_routines', 'Change routines', 'Ticks routines, on any day that has come, adds them and changes them.', 'changes', ROUTINE, (a) => changeRoutines(bento, a));
   if (may('canvas')) out.push(...canvasTools(bento));
+  if (may('kanban')) out.push(...kanbanTools(bento));
   const gone = KINDS.filter((k) => may(k.plugin)).map((k) => k.kind);
   if (gone.length) {
     const fields: Record<string, object> = {
@@ -838,6 +843,7 @@ export function changeTools(bento: Bento): Tool[] {
       day: DATE('The day it is on (a weekly note: any day of its week)'),
       ...(gone.includes('event') ? { which: EVENT.which } : {}),
       ...(gone.includes('canvas') ? { canvas: TEXT('The canvas the thing is on. (Its "name": its text, or the id of a picture.)') } : {}),
+      ...(gone.includes('card') ? { board: TEXT('The board the card, the column or the label is on (none: the only one; a card: the one that has it).') } : {}),
     };
     add('delete_things', 'Delete', 'Deletes things. Say to the person what will go before you do it. undo_changes brings them back.', 'things', fields, (a) => deleteThings(bento, gone, fields, a), { deletes: true }, {}, ['kind', 'name']);
   }

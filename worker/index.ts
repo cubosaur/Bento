@@ -8,7 +8,7 @@
  *   GET    /api/week?start=DATE     the seven days from that Monday: items (those of repeating tasks are
  *                                   made here), the repeat rules, and the weekly notes
  *   GET    /api/weeks               all tasks and weekly notes, for the copy on a device that has no connection later
- *   PUT    /api/items/:id           create or replace one item. The saves of items, tags, events, notes and routines may
+ *   PUT    /api/items/:id           create or replace one item. The saves of items, tags, events, notes, routines and boards may
  *                                   say which fields changed and how long ago (X-Bento-Ages, X-Bento-Age,
  *                                   X-Bento-Device, _base in the body: merge.ts); the answer is the thing as it is now
  *   DELETE /api/items/:id           mark one item (and its sub-items) deleted
@@ -69,6 +69,11 @@
  *   PUT    /api/routines/:id        create or replace one routine { name, cadence: day | week | month, times, sort, first, until }
  *   PUT    /api/routines/:id/day/:day  { state: 0 nothing, 1 done, 2 a rest day }
  *   PUT    /api/routines/target     { target }: that share, in percent
+ *   GET    /api/kanban              Board: the boards, their columns, labels and cards
+ *   PUT    /api/kanban/boards/:id   create or replace one board { name, sort }; DELETE deletes it (what is in it waits for an Undo)
+ *   PUT    /api/kanban/columns/:id  one column { boardId, name, sort }; DELETE as above
+ *   PUT    /api/kanban/labels/:id   one label of a board { boardId, name, color, sort }; DELETE: its cards have none
+ *   PUT    /api/kanban/cards/:id    one card { columnId, title, text, steps: [{ id, text, done }], labelId, was, sort }; DELETE deletes it
  *   GET    /api/fitness/state       Fitness: is Garmin connected, the last reading, what went wrong, is more to read (never the key)
  *   PUT    /api/fitness/key         { key }: connect Garmin (the key is tried first); DELETE disconnects
  *   POST   /api/fitness/read        { today, force }: one step of reading Garmin; again while the answer says `more`
@@ -94,6 +99,7 @@
  */
 
 import pkg from '../package.json';
+import { MOST, type Step } from '../shared/kanban';
 import { pastWith, repeatsOn, type PastRule, type SeriesRule } from '../shared/series';
 import { canvasSave } from './canvasParts';
 import type { Camera } from './canvasView';
@@ -2284,6 +2290,121 @@ async function handleRoutines(request: Request, env: Env, path: string): Promise
   throw new HttpError(404, 'no such API route');
 }
 
+// ---------- boards ----------
+
+/* The boards of the plugin Board (the page: src/plugins/kanban; tables kanban_…): the last column of
+ * a board is the one for what is done. A deleted board or column keeps what is in it, and only what
+ * has a column and a board goes to the page (migration 0025). */
+
+type KanbanRow = Record<string, string | number | null>;
+type KanbanPart = 'boards' | 'columns' | 'labels' | 'cards';
+
+const sortIn = (v: unknown): number => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new HttpError(400, 'sort must be a number');
+  return v;
+};
+const idIn = (v: unknown, name: string): string => {
+  const id = optionalId(v, name);
+  if (!id) throw new HttpError(400, `${name} is missing`);
+  return id;
+};
+function stepsIn(v: unknown): Step[] {
+  if (!Array.isArray(v) || v.length > MOST.steps) throw new HttpError(400, `steps must be a list of at most ${MOST.steps}`);
+  return v.map((s: Partial<Step> | null) => ({ id: idIn(s?.id, 'the id of a step'), text: text(s?.text, 'the text of a step', MOST.step), done: s?.done === true }));
+}
+
+/** Of each part: its name in `edits` (merge.ts), how a row goes out, and how what comes goes in. */
+const KANBAN: Record<KanbanPart, { kind: string; out: (r: KanbanRow) => Record<string, unknown>; in: (b: Record<string, unknown>) => KanbanRow }> = {
+  boards: {
+    kind: 'kanban',
+    out: (r) => ({ id: r.id, name: r.name, sort: r.sort }),
+    in: (b) => ({ name: text(b.name, 'name', MOST.name, 1), sort: sortIn(b.sort) }),
+  },
+  columns: {
+    kind: 'column',
+    out: (r) => ({ id: r.id, boardId: r.board_id, name: r.name, sort: r.sort }),
+    in: (b) => ({ board_id: idIn(b.boardId, 'boardId'), name: text(b.name, 'name', MOST.name, 1), sort: sortIn(b.sort) }),
+  },
+  labels: {
+    kind: 'label',
+    out: (r) => ({ id: r.id, boardId: r.board_id, name: r.name, color: r.color, sort: r.sort }),
+    in: (b) => ({ board_id: idIn(b.boardId, 'boardId'), name: text(b.name, 'name', MOST.name, 1), color: text(b.color, 'color', 20, 1), sort: sortIn(b.sort) }),
+  },
+  cards: {
+    kind: 'card',
+    out: (r) => ({ id: r.id, columnId: r.column_id, title: r.title, text: r.text, steps: parseJson(String(r.steps)) ?? [], labelId: r.label_id, was: r.was, sort: r.sort }),
+    in: (b) => ({
+      column_id: idIn(b.columnId, 'columnId'),
+      title: text(b.title, 'title', MOST.title, 1),
+      text: text(b.text ?? '', 'text', MOST.text),
+      steps: JSON.stringify(stepsIn(b.steps ?? [])),
+      label_id: optionalId(b.labelId, 'labelId'),
+      was: optionalId(b.was, 'was'),
+      sort: sortIn(b.sort),
+    }),
+  },
+};
+const LIVE_CARDS = 'FROM kanban_cards AS t JOIN kanban_columns AS c ON c.id = t.column_id AND c.deleted_at IS NULL JOIN kanban_boards AS b ON b.id = c.board_id AND b.deleted_at IS NULL WHERE t.deleted_at IS NULL';
+/** What is there, with a board and a column that are there. */
+const KANBAN_LIVE: Record<KanbanPart, string> = {
+  boards: 'SELECT t.* FROM kanban_boards AS t WHERE t.deleted_at IS NULL',
+  columns: 'SELECT t.* FROM kanban_columns AS t JOIN kanban_boards AS b ON b.id = t.board_id AND b.deleted_at IS NULL WHERE t.deleted_at IS NULL',
+  labels: 'SELECT t.* FROM kanban_labels AS t JOIN kanban_boards AS b ON b.id = t.board_id AND b.deleted_at IS NULL WHERE t.deleted_at IS NULL',
+  cards: `SELECT t.* ${LIVE_CARDS}`,
+};
+const KANBAN_PARTS = Object.keys(KANBAN) as KanbanPart[];
+
+async function handleKanban(request: Request, env: Env, path: string): Promise<Response> {
+  if (path === '/api/kanban' && request.method === 'GET') {
+    const rows = (await env.DB.batch(KANBAN_PARTS.map((p) => env.DB.prepare(`${KANBAN_LIVE[p]} ORDER BY t.sort, t.id`)))) as { results: KanbanRow[] }[];
+    return json(200, Object.fromEntries(KANBAN_PARTS.map((p, i) => [p, rows[i].results.map(KANBAN[p].out)])));
+  }
+  const one = path.match(/^\/api\/kanban\/(boards|columns|labels|cards)\/([\w-]{1,64})$/);
+  if (!one) throw new HttpError(404, 'no such API route');
+  const part = one[1] as KanbanPart;
+  const id = one[2];
+  const { kind, out, in: into } = KANBAN[part];
+  const table = `kanban_${part}`;
+  const old = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first<KanbanRow>();
+  const now = nowIso();
+
+  if (request.method === 'PUT') {
+    const mine = await readJson(request);
+    const sent = sentOf(request, mine);
+    // Only its place changed there, and it was deleted here: it stays deleted.
+    const onlyPlace = !!sent.fields && Object.keys(sent.fields).every((f) => f === 'sort');
+    if (old?.deleted_at && onlyPlace) return json(200, { gone: true });
+    const { body, keep } = await merge(env.DB, kind, id, sent, mine, old && out(old), { together: part === 'cards' ? [['columnId', 'sort', 'was']] : [], texts: ['title', 'text'], rows: ['steps'] });
+    const row = into(body);
+    const names = Object.keys(row);
+    const save = env.DB.prepare(
+      `INSERT INTO ${table} (id, created_at, updated_at, ${names.join()}) VALUES (?1, ?2, ?2, ${names.map((_, i) => `?${i + 3}`).join()})
+       ON CONFLICT (id) DO UPDATE SET ${names.map((n, i) => `${n} = ?${i + 3}`).join()}, updated_at = ?2, deleted_at = NULL`,
+    ).bind(id, now, ...names.map((n) => row[n]));
+    // What was changed after its column or its board was deleted brings them back.
+    const back = new Date(sent.at).toISOString();
+    const board = part === 'cards' ? '(SELECT board_id FROM kanban_columns WHERE id = ?3)' : '?3';
+    const parents = part === 'boards' || onlyPlace ? [] : [env.DB.prepare(`UPDATE kanban_boards SET deleted_at = NULL, updated_at = ?1 WHERE id = ${board} AND deleted_at < ?2`).bind(now, back, row.column_id ?? row.board_id)];
+    if (part === 'cards' && !onlyPlace) parents.push(env.DB.prepare('UPDATE kanban_columns SET deleted_at = NULL, updated_at = ?1 WHERE id = ?3 AND deleted_at < ?2').bind(now, back, row.column_id));
+    await env.DB.batch([save, keep, ...parents]);
+    return json(200, out({ id, ...row }));
+  }
+
+  if (request.method === 'DELETE') {
+    if (!old || old.deleted_at) return json(200, { ok: true });
+    const sent = sentOf(request);
+    const ids = async (sql: string) => (await env.DB.prepare(sql).bind(id).all<{ id: string }>()).results.map((r) => r.id);
+    const columns = part === 'boards' ? await ids('SELECT id FROM kanban_columns WHERE board_id = ? AND deleted_at IS NULL') : [];
+    const cards = part === 'boards' ? await ids('SELECT t.id FROM kanban_cards AS t JOIN kanban_columns AS c ON c.id = t.column_id WHERE c.board_id = ? AND t.deleted_at IS NULL') : part === 'columns' ? await ids('SELECT id FROM kanban_cards WHERE column_id = ? AND deleted_at IS NULL') : [];
+    // (Also when a card in it was changed after this was asked for.)
+    if (!(await mayDelete(env.DB, kind, [id], sent)) || !(await mayDelete(env.DB, 'column', columns, sent)) || !(await mayDelete(env.DB, 'card', cards, sent))) return json(200, { kept: out(old) });
+    await env.DB.prepare(`UPDATE ${table} SET deleted_at = ?2, updated_at = ?3 WHERE id = ?1`).bind(id, new Date(sent.at).toISOString(), now).run();
+    return json(200, { ok: true });
+  }
+
+  throw new HttpError(404, 'no such API route');
+}
+
 // ---------- fitness ----------
 
 /* Fitness (the page: src/plugins/fitness): what Garmin Connect has of the person's watch. The
@@ -2733,7 +2854,7 @@ async function handleMove(request: Request, env: Env, url: URL): Promise<Respons
  *  with what is on locked canvases (the nightly copy always; Export everything only when the person
  *  turned that on in their settings). */
 async function exportAll(env: Env, journal: boolean, cycle: boolean, fitness: boolean, locked: boolean) {
-  const [items, series, pages, revisions, tags, events, notes, transcripts, eventTags, eventRoles, plugins, prefs, journalRes, cycleRes, routines, routineMarks, consistencyTarget, fitnessDays, fitnessActivities, canvases, canvasItems, canvasGroups, canvasTray, agentChanges] = await Promise.all([
+  const [items, series, pages, revisions, tags, events, notes, transcripts, eventTags, eventRoles, plugins, prefs, journalRes, cycleRes, routines, routineMarks, consistencyTarget, fitnessDays, fitnessActivities, canvases, canvasItems, canvasGroups, canvasTray, kanbanBoards, kanbanColumns, kanbanLabels, kanbanCards, agentChanges] = await Promise.all([
     env.DB.prepare('SELECT * FROM items ORDER BY day, sort').all(),
     env.DB.prepare('SELECT * FROM series ORDER BY first_day').all(),
     env.DB.prepare('SELECT * FROM week_pages ORDER BY week').all(),
@@ -2758,6 +2879,10 @@ async function exportAll(env: Env, journal: boolean, cycle: boolean, fitness: bo
     env.DB.prepare(`SELECT * FROM canvas_items WHERE deleted = 0${locked ? '' : ' AND canvas_id IN (SELECT id FROM canvases WHERE locked = 0)'} ORDER BY canvas_id, id`).all(),
     env.DB.prepare('SELECT * FROM canvas_groups ORDER BY sort').all(),
     env.DB.prepare('SELECT * FROM canvas_tray WHERE deleted_at IS NULL ORDER BY created_at').all(),
+    env.DB.prepare('SELECT * FROM kanban_boards ORDER BY sort').all(),
+    env.DB.prepare('SELECT * FROM kanban_columns ORDER BY board_id, sort').all(),
+    env.DB.prepare('SELECT * FROM kanban_labels ORDER BY board_id, sort').all(),
+    env.DB.prepare('SELECT * FROM kanban_cards ORDER BY column_id, sort').all(),
     // (They have the words of what they changed: of a locked canvas only with it.)
     env.DB.prepare(`SELECT * FROM agent_changes AS c WHERE ${locked ? 1 : `NOT ${ON_LOCKED}`} AND ${journal ? 1 : `c.plugins NOT LIKE '%"journal"%'`} ORDER BY at`).all(),
   ]);
@@ -2790,6 +2915,10 @@ async function exportAll(env: Env, journal: boolean, cycle: boolean, fitness: bo
     canvasItems: canvasItems.results,
     canvasGroups: canvasGroups.results,
     canvasTray: canvasTray.results,
+    kanbanBoards: kanbanBoards.results,
+    kanbanColumns: kanbanColumns.results,
+    kanbanLabels: kanbanLabels.results,
+    kanbanCards: kanbanCards.results,
     agentChanges: agentChanges.results,
   };
 }
@@ -2862,6 +2991,7 @@ async function handleApi(request: Request, env: Env, email: string): Promise<Res
     return res;
   }
   if (path === '/api/routines' || path.startsWith('/api/routines/')) return handleRoutines(request, env, path);
+  if (path === '/api/kanban' || path.startsWith('/api/kanban/')) return handleKanban(request, env, path);
   if (path === '/api/fitness' || path.startsWith('/api/fitness/')) return handleFitness(request, env, url);
 
   if (path === '/api/health' && method === 'GET') {
@@ -3051,6 +3181,8 @@ async function searchAll(env: Env, words: string, kinds: Found['kind'][], from: 
     week: `SELECT 'week' AS kind, week AS day, '' AS title, body FROM week_pages WHERE ${day("date(week, '+6 days')")} AND ${has('body')} ORDER BY week DESC LIMIT 40`,
     // (Its day is when it was changed last: a canvas has no day of its own.)
     canvas: `SELECT 'canvas' AS kind, substr(changed_at, 1, 10) AS day, name AS title, iif(locked AND NOT ${locked ? 1 : 0}, '', words) AS body FROM canvases WHERE deleted_at IS NULL AND ${day('substr(changed_at, 1, 10)')} AND (${has('name')} OR (${locked ? 1 : 'locked = 0'} AND ${has('words')})) ORDER BY changed_at DESC LIMIT 40`,
+    // (So is the one of a card. What it says: its text and its sub-tasks.)
+    card: `SELECT 'card' AS kind, * FROM (SELECT substr(t.updated_at, 1, 10) AS day, t.title, t.text || char(10) || ifnull((SELECT group_concat(json_extract(s.value, '$.text'), char(10)) FROM json_each(t.steps) AS s), '') AS body, c.name || ', ' || b.name AS place, t.updated_at AS at ${LIVE_CARDS}) WHERE ${day('day')} AND ${has('title', 'body')} ORDER BY at DESC LIMIT 60`,
   };
   const all = (await env.DB.batch(kinds.map((k) => env.DB.prepare(QUERIES[k]).bind(from, to, ...forms)))) as { results: Found[] }[];
   return all.flatMap((r) => r.results);

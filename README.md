@@ -39,6 +39,7 @@ Your week in one place: tasks, calendar, notes and more, for Windows and Android
 | [Consistency](docs/plugins.md#consistency) | Routines by day, week and month |
 | [Fitness](docs/plugins.md#fitness) | The data of your Garmin watch |
 | [Canvas](docs/plugins.md#canvas) | Open space for pictures, notes and sketches |
+| [Board](docs/plugins.md#board) | Cards in columns, from an idea to done |
 
 ## Start
 

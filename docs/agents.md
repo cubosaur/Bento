@@ -19,7 +19,7 @@ Claude Code and other agents can read your Bento and change things in it, if you
 | --- | --- | --- |
 | Notes, Meeting notes, Achievements | ✓ | ✓ |
 | Calendar | ✓ | Your own events. Google calendars stay as they are |
-| Tags, Consistency | ✓ | ✓ |
+| Tags, Consistency, Board | ✓ | ✓ |
 | Canvas | Texts, pictures, and the canvas as you see it | ✓, also pictures from your PC |
 | Fitness | ✓ | |
 | Journal | While you opened it | Adds to the end of a day, while you opened it |

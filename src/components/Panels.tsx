@@ -42,8 +42,9 @@ export function SaveDot() {
   );
 }
 
-/** A dialog in the middle of the window. A press outside it or Esc closes it. */
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | 'news' }) {
+/** A dialog in the middle of the window. A press outside it or Esc closes it. `head`: what stands in
+ *  the place of its title (a title that can be changed). */
+export function Dialog({ title, head, onClose, children, wide }: { title: string; head?: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean | 'news' }) {
   const backdrop = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -71,7 +72,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
     <div ref={backdrop} className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`dialog${wide === 'news' ? ' news' : wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
         <div className="dialog-head">
-          <h2>{title}</h2>
+          {head ?? <h2>{title}</h2>}
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <Icon name="close" />
           </button>

@@ -108,6 +108,10 @@ try {
     ['routines/r1/day/' + today, { state: 1 }],
     ['canvas/boards/b1', { name: `${mark} canvas`, groupId: null, tagId: null }],
     ['canvas/tray/y1', { kind: 'text', text: `${mark} tray`, device: 'pc' }],
+    ['kanban/boards/k1', { name: `${mark} board`, sort: 1 }],
+    ['kanban/columns/k1', { boardId: 'k1', name: `${mark} column`, sort: 1 }],
+    ['kanban/labels/k1', { boardId: 'k1', name: `${mark} label`, color: 'green', sort: 1 }],
+    ['kanban/cards/k1', { columnId: 'k1', title: `${mark} card`, text: '', steps: [], labelId: 'k1', was: null, sort: 1 }],
     [`journal/day/${today}`, { body: `${mark} journal` }],
     [`cycle/day/${today}`, { period: mark === 'ALEX', migraine: mark !== 'ALEX', today }],
     ['prefs', { set: { 'look.theme': `${mark}` } }],
@@ -122,7 +126,7 @@ try {
   check('SAMS does not get that picture', (await ask(SAM, 'GET', '/api/media/alexpic')).status === 404);
 
   // ---------- nobody reads the other ----------
-  const reads = ['boot', `week?start=${monday}`, 'weeks', 'tags', `events?from=${monday}&to=${today}`, `events/dropped?from=${monday}&to=${today}`, 'notes?kind=meeting', 'canvas', 'canvas/boards/b1', 'canvas/tray', 'routines', `journal?from=${monday}&to=${today}`, `cycle?from=${monday}&to=${today}&today=${today}`, 'calendars', 'fitness/state', 'agents', 'health', 'export', 'move'];
+  const reads = ['boot', `week?start=${monday}`, 'weeks', 'tags', `events?from=${monday}&to=${today}`, `events/dropped?from=${monday}&to=${today}`, 'notes?kind=meeting', 'canvas', 'canvas/boards/b1', 'canvas/tray', 'kanban', 'routines', `journal?from=${monday}&to=${today}`, `cycle?from=${monday}&to=${today}&today=${today}`, 'calendars', 'fitness/state', 'agents', 'health', 'export', 'move'];
   for (const [who, own, other] of [[ALEX, 'ALEX', 'SAMS'], [SAM, 'SAMS', 'ALEX']]) {
     let seen = 0;
     const said = await Promise.all(reads.map((path) => ask(who, 'GET', `/api/${path}`)));
@@ -130,7 +134,7 @@ try {
       if (r.status !== 200 || r.text.includes(other)) check(`${own} reads /api/${reads[i]}`, false, `${r.status} ${r.text.slice(0, 300)}`);
       if (r.text.includes(own)) seen++;
     });
-    check(`${own} reads what is theirs and nothing of the other`, seen >= 11, `only ${seen} answers had their own`);
+    check(`${own} reads what is theirs and nothing of the other`, seen >= 12, `only ${seen} answers had their own`);
   }
   check('the address says who is signed in', (await ask(SAM, 'GET', '/api/me')).json.email === SAM);
   check('the sign-in in capitals is the same person', (await ask('Sam@Example.com', 'GET', '/api/tags')).text.includes('SAMS tag'));

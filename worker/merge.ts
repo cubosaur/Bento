@@ -4,7 +4,7 @@
  *
  *  - different fields of one thing are both kept;
  *  - of the same field the later change is kept, whichever arrives first;
- *  - of a longer text, a list or a map changed on both, both changes are kept;
+ *  - of a longer text, a list, rows or a map changed on both, both changes are kept;
  *  - a change wins over a delete that was made before it.
  *
  * The times are the server's: a device says how long ago, never what its clock shows. A device's
@@ -50,13 +50,17 @@ export function sentOf(request: { headers: { get(name: string): string | null } 
 /** Field → when, and by which device. */
 type Times = Record<string, [number, string]>;
 
-async function timesOf(db: D1, kind: string, id: string): Promise<Times> {
-  const row = await db.prepare('SELECT times FROM edits WHERE kind = ?1 AND id = ?2').bind(kind, id).first<{ times: string }>();
+function timesIn(kept: string): Times {
   try {
-    return row ? (JSON.parse(row.times) as Times) : {};
+    return JSON.parse(kept) as Times;
   } catch {
     return {};
   }
+}
+
+async function timesOf(db: D1, kind: string, id: string): Promise<Times> {
+  const row = await db.prepare('SELECT times FROM edits WHERE kind = ?1 AND id = ?2').bind(kind, id).first<{ times: string }>();
+  return row ? timesIn(row.times) : {};
 }
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -80,11 +84,35 @@ export function mergeMap<T>(base: unknown, mine: Record<string, T>, theirs: Reco
   return out;
 }
 
+type Row = { id: string } & Record<string, unknown>;
+
+/** Rows with an id in an order (the sub-tasks of a card): what was added, changed, moved or taken out
+ *  on either side. Of a row that was taken out here and changed there, the change stays. */
+export function mergeRows(base: unknown, mine: unknown, theirs: unknown): Row[] {
+  const [b, m, t] = [base, mine, theirs].map((l) => new Map((Array.isArray(l) ? (l as Row[]) : []).map((r) => [r.id, r])));
+  const one = (id: string): Row | null => {
+    const [was, here, there] = [b.get(id), m.get(id), t.get(id)];
+    if (here && there) return { ...here, ...Object.fromEntries(Object.entries(there).filter(([f, v]) => was && same(here[f], was[f]) && !same(v, was[f]))) };
+    const left = (here ?? there)!;
+    return !was || !same(left, was) ? left : null;
+  };
+  const order = (l: Map<string, Row>, other: Map<string, Row>) => [...l.keys()].filter((id) => other.has(id));
+  // In the order of the side that moved something (of both: the one that saves now).
+  const [first, second] = same(order(m, b), order(b, m)) ? [t, m] : [m, t];
+  const ids = [...first.keys()];
+  const more = [...second.keys()];
+  more.forEach((id, i) => {
+    if (!first.has(id)) ids.splice(i ? ids.indexOf(more[i - 1]) + 1 : 0, 0, id);
+  });
+  return ids.map(one).filter((r): r is Row => !!r);
+}
+
 export interface How {
   /** Fields that only make sense together (the start and the end of an event). */
   together?: string[][];
   texts?: string[];
   lists?: string[];
+  rows?: string[];
 }
 
 export interface Merged {
@@ -112,8 +140,8 @@ export async function merge(db: D1, kind: string, id: string, sent: Sent, mine: 
     // (A device whose own change was the last one knew of it.)
     const other = !!theirs && f in theirs && !!last && last[1] !== sent.device;
     const later = !other || at >= last[0];
-    if (other && f in sent.base && !same(theirs[f], sent.base[f]) && (how.texts?.includes(f) || how.lists?.includes(f))) {
-      const both = how.lists?.includes(f) ? mergeList(sent.base[f], mine[f], theirs[f]) : typeof mine[f] === 'string' && typeof theirs[f] === 'string' ? mergeText(String(sent.base[f] ?? ''), mine[f], theirs[f]) : mine[f];
+    if (other && f in sent.base && !same(theirs[f], sent.base[f]) && (how.texts?.includes(f) || how.lists?.includes(f) || how.rows?.includes(f))) {
+      const both = how.lists?.includes(f) ? mergeList(sent.base[f], mine[f], theirs[f]) : how.rows?.includes(f) ? mergeRows(sent.base[f], mine[f], theirs[f]) : typeof mine[f] === 'string' && typeof theirs[f] === 'string' ? mergeText(String(sent.base[f] ?? ''), mine[f], theirs[f]) : mine[f];
       body[f] = both;
     } else if (!later) for (const g of group) body[g] = theirs![g];
     if (later) for (const g of group) times[g] = [at, sent.device];
@@ -128,6 +156,6 @@ export async function merge(db: D1, kind: string, id: string, sent: Sent, mine: 
 export async function mayDelete(db: D1, kind: string, ids: string[], sent: Sent): Promise<boolean> {
   // (Asked for just now: what is there is what the person saw.)
   if (Date.now() - sent.at < 10_000) return true;
-  for (const id of ids) if (Object.values(await timesOf(db, kind, id)).some(([at, device]) => at > sent.at && device !== sent.device)) return false;
-  return true;
+  const { results } = await db.prepare('SELECT times FROM edits WHERE kind = ?1 AND id IN (SELECT value FROM json_each(?2))').bind(kind, JSON.stringify(ids)).all<{ times: string }>();
+  return !results.some((r) => Object.values(timesIn(r.times)).some(([at, device]) => at > sent.at && device !== sent.device));
 }

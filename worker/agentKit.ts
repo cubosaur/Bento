@@ -13,13 +13,15 @@ import type { Goal } from './upload';
 
 /** What was found (worker/index.ts: searchAll). */
 export interface Found {
-  kind: 'task' | 'event' | 'meeting' | 'achievement' | 'week' | 'canvas';
+  kind: 'task' | 'event' | 'meeting' | 'achievement' | 'week' | 'canvas' | 'card';
   day: string;
   title: string;
   body: string;
   state?: string;
   tagId?: string | null;
   repeat?: string;
+  /** Of a card: its column and its board. */
+  place?: string;
 }
 
 /** What is private: the journal, Health and the locked canvases. */

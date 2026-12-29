@@ -13,7 +13,7 @@ import type { D1, D1Stmt } from './db';
 
 type Row = Record<string, unknown>;
 
-export type Kind = 'item' | 'event' | 'note' | 'tag' | 'routine' | 'board';
+export type Kind = 'item' | 'event' | 'note' | 'tag' | 'routine' | 'board' | 'kanban' | 'column' | 'label' | 'card';
 
 /** One thing before and after. Null: not there. */
 export type Part =
@@ -55,6 +55,7 @@ function pluginOf(p: Part): string {
   if (p.kind === 'tag' || p.kind === 'tagGone') return 'tags';
   if (p.kind === 'journal') return 'journal';
   if (p.kind === 'board' || p.kind === 'things' || p.kind === 'tray') return 'canvas';
+  if (p.kind === 'kanban' || p.kind === 'column' || p.kind === 'label' || p.kind === 'card') return 'kanban';
   return p.kind === 'routine' || p.kind === 'mark' ? 'consistency' : 'notes';
 }
 
@@ -85,6 +86,11 @@ const TABLES: Record<Kind, { table: string; cols: Record<string, string> }> = {
   routine: { table: 'routines', cols: { name: 'name', cadence: 'cadence', times: 'times', sort: 'sort', first: 'first_day', until: 'until' } },
   /** A canvas: its name, group and tag. What is on it: `things`. */
   board: { table: 'canvases', cols: { name: 'name', groupId: 'group_id', tagId: 'tag_id' } },
+  /** The boards of the plugin Board. What is in one that was deleted stays as it is, and shows again with it. */
+  kanban: { table: 'kanban_boards', cols: { name: 'name', sort: 'sort' } },
+  column: { table: 'kanban_columns', cols: { boardId: 'board_id', name: 'name', sort: 'sort' } },
+  label: { table: 'kanban_labels', cols: { boardId: 'board_id', name: 'name', color: 'color', sort: 'sort' } },
+  card: { table: 'kanban_cards', cols: { columnId: 'column_id', title: 'title', text: 'text', steps: 'steps', labelId: 'label_id', was: 'was', sort: 'sort' } },
 };
 const DEVICE = 'agent';
 /** How long what an agent changed is kept. */
@@ -93,10 +99,11 @@ export const CHANGES_KEPT_DAYS = 400;
 const sha256 = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const list = (v: unknown) => (Array.isArray(v) && v.length ? v : null);
-/** A field as its column has it. (The days left out of an event are a list; none is no list.) */
-const toColumn = (field: string, v: unknown) => (field === 'skip' ? (list(v) ? JSON.stringify(v) : null) : (v ?? null));
-const fromColumn = (field: string, v: unknown) => (field === 'skip' && typeof v === 'string' ? list(JSON.parse(v)) : (v ?? null));
-const fieldOf = (field: string, v: unknown) => (field === 'skip' ? list(v) : (v ?? null));
+/** A field as its column has it. (The days left out of an event are a list; none is no list. The
+ *  sub-tasks of a card are always one.) */
+const toColumn = (field: string, v: unknown) => (field === 'steps' ? JSON.stringify(v ?? []) : field === 'skip' ? (list(v) ? JSON.stringify(v) : null) : (v ?? null));
+const fromColumn = (field: string, v: unknown) => (field === 'steps' ? JSON.parse(String(v)) : field === 'skip' && typeof v === 'string' ? list(JSON.parse(v)) : (v ?? null));
+const fieldOf = (field: string, v: unknown) => (field === 'steps' ? (v ?? []) : field === 'skip' ? list(v) : (v ?? null));
 
 function changed(kind: Kind, from: Row | null, to: Row): string[] {
   return Object.keys(TABLES[kind].cols).filter((f) => f in to && (!from || !same(fieldOf(f, from[f]), fieldOf(f, to[f]))));
@@ -251,6 +258,29 @@ export function writer(db: D1, call: Call, agent: string, { canvas: open, journa
     return new Map(rows.filter((r) => !r.deleted_at).map((r) => [String(r.id), Object.fromEntries(Object.entries(cols).map(([f, c]) => [f, fromColumn(f, r[c])]))]));
   }
 
+  /** The boards and columns an agent made that hold something of somebody else since: a card or a column
+   *  that is new there, or one of its own that was changed after `at`. A board that stays keeps its columns. */
+  async function kanbanHeld(parts: Part[], at: string): Promise<string[]> {
+    const made = (kind: Kind) => JSON.stringify(parts.filter((p) => p.kind === kind && !('before' in p && p.before)).map((p) => p.id));
+    const [boards, columns] = [made('kanban'), made('column')];
+    if (boards === '[]' && columns === '[]') return [];
+    const inside = (list: string) => `IN (SELECT value FROM json_each(${list}))`;
+    const theirs = JSON.stringify(parts.filter((p) => p.kind === 'card' || p.kind === 'column').map((p) => p.id));
+    const rows = (
+      await db
+        .prepare(
+          `SELECT c.board_id AS board, c.id AS col FROM kanban_columns AS c JOIN kanban_cards AS k ON k.column_id = c.id AND k.deleted_at IS NULL
+            WHERE c.deleted_at IS NULL AND (c.id ${inside('?2')} OR c.board_id ${inside('?1')}) AND (k.id NOT ${inside('?3')} OR k.updated_at > ?4)
+           UNION SELECT board_id, NULL FROM kanban_columns WHERE deleted_at IS NULL AND board_id ${inside('?1')} AND (id NOT ${inside('?3')} OR updated_at > ?4)`,
+        )
+        .bind(boards, columns, theirs, at)
+        .all<{ board: string; col: string | null }>()
+    ).results;
+    const held = new Set(rows.flatMap((r) => (boards.includes(`"${r.board}"`) ? [r.board, r.col] : [r.col])).filter((x): x is string => !!x));
+    for (const p of parts) if (p.kind === 'column' && p.after && held.has(String(p.after.boardId))) held.add(p.id);
+    return [...held];
+  }
+
   async function undo(id?: string, only?: string[]): Promise<{ change: Change; left: string[] } | null> {
     if (!id || only) {
       const may = (c: Change) => !only || c.plugins.every((p) => only.includes(p));
@@ -292,6 +322,7 @@ export function writer(db: D1, call: Call, agent: string, { canvas: open, journa
       if (p.kind !== 'board' || p.before || parts.some((x) => x.kind === 'things' && x.id === p.id)) continue;
       if (await db.prepare('SELECT 1 FROM canvas_items WHERE canvas_id = ? AND deleted = 0 LIMIT 1').bind(p.id).first()) holds.add(p.id);
     }
+    for (const id of await kanbanHeld(parts, row.at)) holds.add(id);
     for (const p of parts) {
       if (p.kind in TABLES) {
         const t = p as Extract<Part, { kind: Kind }>;

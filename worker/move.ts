@@ -32,6 +32,10 @@ export const TABLES: Record<string, number> = {
   canvases: 100,
   canvas_items: 200,
   canvas_tray: 200,
+  kanban_boards: 400,
+  kanban_columns: 400,
+  kanban_labels: 400,
+  kanban_cards: 100,
   edits: 400,
   agent_changes: 40,
   // (Not agent_uploads: addresses of one server, good for minutes.)
