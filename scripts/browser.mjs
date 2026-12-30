@@ -44,8 +44,8 @@ const before = (size) => `(() => {
   // (Its data is on a PC: that is what it says of the door for agents.)
   const ask = window.fetch;
   window.fetch = async (...a) => { const r = await ask(...a); return String(a[0]?.url ?? a[0]).includes('/api/boot') && r.ok ? Response.json({ ...(await r.json()), agents: 'pc' }) : r; };
-  ${SIZES[size].width > 400 ? `const none = async () => null;
-  window.hqDesktop = new Proxy({ version: '9.0.0', label: 'main', isMaximized: async () => false, notifyState: async () => 'on', isShown: async () => true, hosting: { info: async () => { const now = Date.now(), said = ${JSON.stringify(HOSTING)}; said.copy = now - 7.6 * 36e5; for (const d of said.share.devices) d.seen = now - d.seen * 36e5 / 2; return said; }, agentKey: async () => '', agents: async () => ({ here: true, on: true, address: 'http://127.0.0.1:47831/mcp', trouble: null, keys: [{ id: 'a', name: 'Claude Code', seen: Date.now() - 9e5 }] }) } }, { get: (t, k) => (k in t ? t[k] : k === 'prefs' ? undefined : none) });` : ''}
+  ${SIZES[size].width > 400 ? `const none = async () => null, seen = Date.now() - 9e5;
+  window.hqDesktop = new Proxy({ version: '9.0.0', label: 'main', isMaximized: async () => false, notifyState: async () => 'on', isShown: async () => true, hosting: { info: async () => { const now = Date.now(), said = ${JSON.stringify(HOSTING)}; said.copy = now - 7.6 * 36e5; for (const d of said.share.devices) d.seen = now - d.seen * 36e5 / 2; return said; }, agentKey: async () => '', agents: async () => ({ here: true, on: true, address: 'http://127.0.0.1:47831/mcp', trouble: null, keys: [{ id: 'a', name: 'Claude Code', seen }] }) } }, { get: (t, k) => (k in t ? t[k] : k === 'prefs' ? undefined : none) });` : ''}
 })()`;
 
 /** The arrow that shows where a film clicks. */

@@ -45,7 +45,7 @@ function pagesOnTheBeat(t) {
   // --- 3 Board
   const s3 = (o = {}) => {
     const e = seg(t, 6.55, 6.9, E.io);
-    const p = tween(REST('board', { yaw: -13 }), pose('board', 520, 230, 1.32), e);
+    const p = tween(REST('board', { yaw: -13 }), pose('board', 520, 235, 1.16), e);
     plate('board', { win: place(p), ct: play(6.75, 1.4), word: 1 - e, wx: -260 * e, ...o });
   };
   // --- 4 Canvas
@@ -59,7 +59,7 @@ function pagesOnTheBeat(t) {
   const s5 = (o = {}) => {
     const grow = seg(t, 10.65, 11.15, E.out5), e = seg(t, 11.3, 11.65, E.io);
     let p = tween({ ...REST('consistency'), s: 0.4 }, REST('consistency', { yaw: -12 }), grow);
-    p = tween(p, pose('consistency', 440, 262, 1.8), e);
+    p = tween(p, pose('consistency', 446, 262, 1.66), e);
     plate('consistency', { win: place(p), ct: play(11.35, 1.9), word: seg(t, 10.75, 10.95) * (1 - e), wx: -260 * e, ...o });
   };
   if (t < 3.2) s1();
@@ -134,11 +134,11 @@ overview.length_ = Math.round(ROUND * 25) / 25;
 /** word, ground, clip; shots: [picture of the clip, seconds, [x, y, scale]]; out: how it comes back to its start. */
 const PARTS = {
   tasks: { word: 'Tasks', ground: '#6d4dff', clip: 'long-tasks', speed: 1.55, shots: [[-8, 0.45, [300, 452, 2.0]]], out: ['point', 'top'] },
-  calendar: { word: 'Calendar', ground: '#1f6bff', clip: 'long-calendar', tilt: 1, speed: 1.4, shots: [[-8, 0.45, [640, 440, 1.5]], [31, 0.5, [850, 330, 1.6]], [104, 0.5, [700, 470, 1.7]]], out: ['whip'] },
-  week: { word: 'Weekly notes', ground: '#6d4dff', clip: 'long-week', speed: 1.4, shots: [[-8, 0.45, [800, 226, 1.75]], [108, 0.5, [800, 400, 1.42]]], out: ['drop'] },
-  board: { word: 'Board', ground: '#ff7a2f', clip: 'long-board', speed: 1.55, shots: [[-8, 0.45, [350, 262, 1.5]], [52, 0.5, [540, 250, 1.28]], [134, 0.45, [520, 325, 1.95]], [204, 0.5, [520, 262, 1.3]]], out: ['stripes'] },
+  calendar: { word: 'Calendar', ground: '#1f6bff', clip: 'long-calendar', tilt: 1, speed: 1.4, shots: [[-8, 0.45, [640, 440, 1.5]], [31, 0.5, [850, 250, 1.6]], [95, 0.35, [850, 455, 1.6]], [115, 0.5, [700, 470, 1.7]]], out: ['whip'] },
+  week: { word: 'Weekly notes', ground: '#6d4dff', clip: 'long-week', speed: 1.4, shots: [[-8, 0.45, [800, 226, 1.75]], [108, 0.5, [800, 408, 1.36]]], out: ['drop'] },
+  board: { word: 'Board', ground: '#ff7a2f', clip: 'long-board', speed: 1.55, shots: [[-8, 0.45, [350, 262, 1.5]], [52, 0.5, [520, 262, 1.15]], [134, 0.45, [520, 325, 1.95]], [204, 0.5, [520, 262, 1.15]]], out: ['stripes'] },
   sketch: { word: 'Canvas', ground: '#ff4f97', clip: 'long-canvas', tilt: 1, speed: 1.45, shots: [[-8, 0.45, [560, 350, 1.15]], [50, 0.5, [424, 432, 1.44]], [146, 0.5, [690, 300, 1.42]], [196, 0.5, [560, 350, 1.15]]], out: ['ring', 'ring'] },
-  routines: { word: 'Consistency', ground: '#12b76a', clip: 'consistency', speed: 1.25, shots: [[-8, 0.45, [440, 262, 1.8]]], out: ['point', 'day'] },
+  routines: { word: 'Consistency', ground: '#12b76a', clip: 'consistency', speed: 1.25, shots: [[-8, 0.45, [446, 262, 1.66]]], out: ['point', 'day'] },
   fitness: { word: 'Fitness', ground: '#ff3d55', clip: 'long-fitness', tilt: 1, speed: 1.05, shots: [[-34, 0.45, [838, 420, 1.7]], [-4, 0.5, [430, 262, 1.4]], [26, 0.5, [560, 330, 1.12]], [66, 0.5, [560, 350, 1.06]]], out: ['lift'] },
   parts: { word: 'Plugins', ground: '#12b5a6', clip: 'long-parts', speed: 1.2, shots: [[-8, 0.45, [480, 300, 1.22]]], out: ['flip'] },
   pages: { word: 'Tabs', ground: '#0aa5dd', clip: 'long-pages', tilt: 1, speed: 1.4, shots: [[-8, 0.45, [400, 250, 1.5]], [12, 0.5, [600, 375, 0.98]], [44, 0.45, [830, 470, 1.5]], [62, 0.5, [600, 375, 0.98]]], out: ['stripes'] },
