@@ -3,8 +3,8 @@
 Your week in one place: tasks, calendar, notes and more, for Windows and Android. It works without an account and without internet, and your data stays with you.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notes-pc-dark.webp">
-  <img src="docs/pictures/notes-pc-light.webp" alt="A week in Bento: the tasks and meetings of each day, and the weekly notes next to them">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/overview-dark.webp">
+  <img src="docs/pictures/overview-light.webp" alt="The logo of Bento, then its pages one after the other: notes, calendar, board, canvas, routines, fitness and more, and at the end all of them on one screen">
 </picture>
 
 **[Download for Windows](https://github.com/cubosaur/Bento/releases/latest/download/Bento-setup.exe)** · **[Download for Android](https://github.com/cubosaur/Bento/releases/latest/download/Bento.apk)** · [Guide](docs/README.md) · [What's new](CHANGELOG.md)
@@ -64,8 +64,8 @@ Your week in one place: tasks, calendar, notes and more, for Windows and Android
 **The numbers of your Garmin watch.** Sleep, heart, energy and activities, by day, by week and over time.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/fitness-pc-dark.webp">
-  <img src="docs/pictures/fitness-pc-light.webp" alt="The page Fitness: sleep, stress, body battery and heart rate of a day">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/fitness-dark.webp">
+  <img src="docs/pictures/fitness-light.webp" alt="The numbers of a day with its heart rate, then those of the week, then their lines over four weeks">
 </picture>
 
 There is also a **[journal](docs/plugins.md#journal)** with a free text for each day, and **[Health](docs/plugins.md#health)** for period and migraine days.
@@ -83,7 +83,7 @@ There is also a **[journal](docs/plugins.md#journal)** with a free text for each
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/pages-dark.webp">
-  <img src="docs/pictures/pages-light.webp" alt="A new tab shows all pages, small and live, and one of them opens">
+  <img src="docs/pictures/pages-light.webp" alt="A new tab shows all pages, small and live, and two of them open one after the other">
 </picture>
 
 The look is yours, too: dark or light, the accent colour, and the size of the text.
@@ -92,7 +92,10 @@ The look is yours, too: dark or light, the accent colour, and the size of the te
 
 The same Bento, made for a finger. It works without a connection and syncs when you are back. Widgets show your day on the home screen, and you can share a picture or a link from any app to the tray of your canvases.
 
-<p><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-dark.webp"><img src="docs/pictures/phone-light.webp" width="24%" alt="The sidebar opens on a phone, and leads from page to page"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notes-phone-dark.webp"><img src="docs/pictures/notes-phone-light.webp" width="24%" alt="Notes on a phone"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/calendar-phone-dark.webp"><img src="docs/pictures/calendar-phone-light.webp" width="24%" alt="Calendar on a phone"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/canvases-phone-dark.webp"><img src="docs/pictures/canvases-phone-light.webp" width="24%" alt="Canvas on a phone"></picture></p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phones-dark.webp">
+  <img src="docs/pictures/phones-light.webp" alt="Three phones with Bento: in the middle one the sidebar opens, and leads from page to page">
+</picture>
 
 ## With Claude
 
@@ -103,8 +106,8 @@ Let Claude Code read your Bento, and change things in it, if you like. It is off
 - "Sort the pictures on my canvas into a frame for each colour."
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/agents-pc-dark.webp">
-  <img src="docs/pictures/agents-pc-light.webp" alt="Settings, Agents: what agents may do in each plugin">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/agents-dark.webp">
+  <img src="docs/pictures/agents-light.webp" alt="In the settings, agents may only read the calendar and the achievements, and see nothing of the routines">
 </picture>
 
 You choose for each plugin what it may do. Every change is in a list, with Undo. [How it works](docs/agents.md)

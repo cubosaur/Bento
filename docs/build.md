@@ -15,6 +15,7 @@ This starts Bento at `http://localhost:8791` with a made-up person in it, in eve
 | `npm run dev` | An empty Bento at `http://localhost:8787` (once before: `npm run db:local`) |
 | `npm run demo -- --keep` | The demo as you left it |
 | `npm run pictures` | The pictures of these docs, made anew where Bento changed (needs Edge or Chrome) |
+| `npm run films` | The films of the README, made anew (on Windows, for its font) |
 
 ## The Windows app
 
