@@ -117,11 +117,19 @@ export function noClick(): void {
   window.addEventListener('touchcancel', end, true);
 }
 
+/** A short buzz: a finger was held long enough. (The Android app buzzes itself, 1.47; a browser may.) */
+export function buzz(): void {
+  if (window.bentoAndroid?.buzz) void window.bentoAndroid.buzz().catch(() => {});
+  else navigator.vibrate?.(8);
+}
+
 /** The menu of a thing: a right click on it, or a finger held on it, says where the menu opens
  *  (`at`). Spread `bind` on the element; show the menu while `at` is there (RowMenu in
  *  components/ItemMenus.tsx). The menu of the thing inside wins over the one around it. */
 export function useMenuAt(): {
   at: { x: number; y: number } | null;
+  /** Opens it for a finger at this place: a little under it, so the finger does not hide the first choice. */
+  open: (x: number, y: number) => void;
   close: () => void;
   bind: {
     onContextMenu: (e: ReactMouseEvent) => void;
@@ -154,8 +162,10 @@ export function useMenuAt(): {
     },
     [],
   );
+  const open = (x: number, y: number) => setAt({ x: x - 12, y: y + 14 });
   return {
     at,
+    open,
     close: () => setAt(null),
     bind: {
       onContextMenu: (e) => {
@@ -187,13 +197,10 @@ export function useMenuAt(): {
           timer: window.setTimeout(() => {
             hold.current = null;
             held.current = true;
-            // The Android app buzzes itself (1.47); a browser may.
-            if (window.bentoAndroid?.buzz) void window.bentoAndroid.buzz().catch(() => {});
-            else navigator.vibrate?.(8);
+            buzz();
             // (Should the phone have picked a word before the menu came.)
             window.getSelection()?.removeAllRanges();
-            // A little under the finger, so the finger does not hide the first choice.
-            setAt({ x: x - 12, y: y + 14 });
+            open(x, y);
             noClick();
           }, HOLD_MS),
         };

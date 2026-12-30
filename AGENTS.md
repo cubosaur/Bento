@@ -118,7 +118,7 @@ Look at a change of the page at 1280 × 800 and at 375 × 780, dark and light. T
 
 Every change is asked: what does this do on the phone? The same, another way, or nothing and why.
 
-- What only a pointer or a key can do needs a way by finger, as a choice of a menu or a button, or is left out there. A drag starts on its handle, so it does not fight the scroll or the swipe for the week (`data-no-swipe` keeps that away).
+- What only a pointer or a key can do needs a way by finger, as a choice of a menu or a button, or is left out there. A drag starts on its handle, or once the finger was held on the thing, so it does not fight the scroll or the swipe for the week (`data-no-swipe` keeps that away). No menu stands in the way of a drag.
 - One bar at the top: the menu button, the title always in the middle, the buttons of the page. It fits 375 px with its longest title. Things to hit are 34 px high or more.
 - What a device can do is asked of the device (`window.hqDesktop`, `android`, `canNotify`, `TOUCH_DEVICE`), never of the width. A narrow window of a PC is no phone. A phone on its side has the look of the PC.
 - What opens over the page closes with the back button, one thing for each press: `onBack` (`src/lib/android.ts`) in a plugin.
@@ -188,6 +188,7 @@ Every change is asked: what does this do on the phone? The same, another way, or
 - The last column is for what is done: its cards are dim, a new column comes before it, and a ticked card goes there and later back to where it was (`was`).
 - A board or a column that is deleted keeps what is in it: only what has a column and a board shows (`KANBAN_LIVE` in `worker/index.ts`), so one Undo brings all of it back.
 - Labels belong to one board. They are never called tags, and never mixed with them.
+- A finger held anywhere on a card lifts it. Let go where it was, the card opens its menu: never before (`drag.ts`). Its handle drags at once.
 - Three looks (`kanban.view`: columns, box, rows) of the same parts in `KanbanView.tsx`. What is new on a card works in all three, on the PC and on the phone.
 - In the code of agents a "board" is a canvas; these boards are `kanban` there.
 - Left out: days, pictures, numbers of cards, a limit for a column, people, comments.

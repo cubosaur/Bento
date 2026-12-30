@@ -113,7 +113,7 @@ Open space for pictures, notes, sketches and links. Press `H` on a canvas for it
 Cards in columns, from an idea to done. The last column is for what is done.
 
 - **A new card:** click **Add…** at the end of a column, type, Enter.
-- **Move it:** drag it. On the phone, drag its handle.
+- **Move it:** drag it. On the phone, hold it first, then move your finger.
 - **Open it:** a click shows its text, its sub-tasks and its label.
 - **Labels:** each board has its own, with their colours. They are no tags.
 - **More boards:** click the name of the board.

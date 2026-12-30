@@ -210,6 +210,10 @@ function BoardPage({ board, d, mobile }: { board: Board; d: Boards; mobile: bool
     snap,
     // (They land in the order of the board.)
     onDrop: (ids, columnId, at) => moveCards(all.filter((id) => ids.includes(id)), columnId, at),
+    onHeld: (id, x, y) => {
+      menuFor.current = { card: id };
+      menu.open(x, y);
+    },
   });
 
   // The field for a new column that the menu of the board asked for: its place comes into view.
@@ -228,7 +232,8 @@ function BoardPage({ board, d, mobile }: { board: Board; d: Boards; mobile: bool
     },
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       menuFor.current = what;
-      menu.bind.onPointerDown(e);
+      // (A finger held on a card lifts it first: drag.ts.)
+      if (!what.card || e.pointerType !== 'touch') menu.bind.onPointerDown(e);
       if (what.card) start(e, what.card);
     },
   });

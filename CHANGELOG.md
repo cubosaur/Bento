@@ -2,6 +2,14 @@
 
 One section for each day, newest first. Each change shows the version it came with (for example `2.0`), the newest version first. Labels: `NEW` a new feature, `IMPROVED` a feature that works better, `FIXED` a problem that is gone. Each line is short: what changed, in a few plain words. A change only for the desktop or only for Android says so after its version (`Desktop`, `Android`).
 
+## 30 December 2026 - Version 2.21
+
+`IMPROVED`
+- `2.21` `Android` **Hold a card of a board anywhere to move it.** The dots at its left still move it at once.
+
+`FIXED`
+- `2.21` `Android` **No menu in the way when you move a card.** It opens when you hold a card and let it go in its place.
+
 ## 29 December 2026 - Version 2.20
 
 `NEW`
