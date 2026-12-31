@@ -51,6 +51,8 @@ export function ItemMenu({ at, anchor, start = 'main', item, group, week, onClos
     onClose();
   };
   const move = (day: string) => moveEach(() => day);
+  /** The last step was about one of these tasks, or about the repeat it is one of. */
+  const last = undoChoice(...all.flatMap((i) => [`task:${i.id}`, ...(i.seriesId ? [`series:${i.seriesId}`] : [])]));
   const act = (fn: () => void) => () => {
     fn();
     onClose();
@@ -68,15 +70,17 @@ export function ItemMenu({ at, anchor, start = 'main', item, group, week, onClos
       {mode === 'main' && (
         <>
           {many && <div className="menu-title menu-count">{all.length} tasks</div>}
-          {/* Undo the last step, whatever it was (1.57; Ctrl+Z on a PC). */}
-          {((u) => (
-            <button role="menuitem" disabled={u.disabled} onClick={act(undo)}>
-              <Icon name="undo" size={15} />
-              <span className="label">{u.label}</span>
-              {u.key && <span className="key">{u.key}</span>}
-            </button>
-          ))(undoChoice())}
-          <div className="sep" />
+          {/* Undo, when the last step was about this task (Ctrl+Z on a PC takes back any). */}
+          {last && (
+            <>
+              <button role="menuitem" onClick={act(undo)}>
+                <Icon name="undo" size={15} />
+                <span className="label">{last.label}</span>
+                {last.key && <span className="key">{last.key}</span>}
+              </button>
+              <div className="sep" />
+            </>
+          )}
           {/* (Not while tags are off: the Tags plugin.) */}
           {tagsOn && (
             <button role="menuitem" aria-haspopup="true" onClick={() => setMode('tag')}>

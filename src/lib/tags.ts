@@ -6,7 +6,7 @@ import { ask, useService } from './plugins';
 import { hasKept, share, synced } from './prefs';
 import { overlay, own, queue, Shadow } from './outbox';
 import { Signal, useSignal } from './signal';
-import { remember } from './undo';
+import { remember, type About } from './undo';
 
 export { TAG_COLORS };
 export const TAG_COLOR_KEYS = Object.keys(TAG_COLORS);
@@ -202,13 +202,20 @@ function setTagTo(tag: Tag): void {
   void save(tag);
 }
 
+/** What a step of Undo is about (lib/undo.ts): the tag; and for one that came or moved the tags it is
+ *  under, `at` each of these parents (null: at the top of the page). */
+function aboutTag(id: string, ...at: (string | null)[]): About[] {
+  const tree = buildTree(tagsSignal.value);
+  return [`tag:${id}`, ...at.flatMap((p): About[] => (p ? tree.path(p).map((t): About => `tag:${t.id}`) : ['tags:all']))];
+}
+
 export const tagActions = {
   create(name: string, parentId: string | null, color: string | null = null): Tag {
     const siblings = tagsSignal.value.filter((t) => t.parentId === parentId);
     const tag: Tag = { id: newId(), name, parentId, color, sort: siblings.reduce((m, t) => Math.max(m, t.sort), 0) + 1 };
     tagsSignal.set([...tagsSignal.value, tag]);
     void save(tag);
-    remember('new tag', () => tagActions.remove(tag.id), () => setTagTo(tag));
+    remember('new tag', aboutTag(tag.id, parentId), () => tagActions.remove(tag.id), () => setTagTo(tag));
     return tag;
   },
   update(id: string, change: Partial<Pick<Tag, 'name' | 'parentId' | 'color' | 'sort'>>): void {
@@ -219,7 +226,7 @@ export const tagActions = {
     void save(next);
     // A name is kept when its field is left: a step of its own.
     const label = next.name !== tag.name ? 'rename' : next.color !== tag.color ? 'colour' : 'move';
-    if (JSON.stringify(next) !== JSON.stringify(tag)) remember(label, () => setTagTo(tag), () => setTagTo(next), label === 'rename');
+    if (JSON.stringify(next) !== JSON.stringify(tag)) remember(label, label === 'move' ? aboutTag(id, tag.parentId, next.parentId) : aboutTag(id), () => setTagTo(tag), () => setTagTo(next), label === 'rename');
   },
   /** Put a tag under another one (null: make it a category), last in that list. */
   move(id: string, parentId: string | null): void {
@@ -252,7 +259,7 @@ export const tagActions = {
     );
     for (const t of changed) void save(t);
     const before = changed.map((t) => was.find((w) => w.id === t.id)!).filter(Boolean);
-    if (changed.length) remember('move', () => before.forEach(setTagTo), () => changed.forEach(setTagTo));
+    if (changed.length) remember('move', aboutTag(id, tag.parentId, parentId), () => before.forEach(setTagTo), () => changed.forEach(setTagTo));
   },
   /** Make a tag a category at a place: before the category `beforeId` (null: the last). */
   placeCategory(id: string, beforeId: string | null): void {

@@ -173,7 +173,7 @@ export const calendarActions = {
   setEventTag(uid: string, tagId: string | null, title?: string): void {
     if (title) learnTag(title, tagId);
     const was = eventTags.value[uid] ?? null;
-    if (was !== tagId) remember('tag', () => calendarActions.setEventTag(uid, was), () => calendarActions.setEventTag(uid, tagId));
+    if (was !== tagId) remember('tag', [`event:${uid}`], () => calendarActions.setEventTag(uid, was), () => calendarActions.setEventTag(uid, tagId));
     const next = { ...eventTags.value };
     if (tagId) next[uid] = tagId;
     else delete next[uid];
@@ -185,7 +185,7 @@ export const calendarActions = {
   setEventRole(uid: string, role: Role | null, title?: string): void {
     if (title) learnRole(title, role);
     const was = (eventRoles.value[uid] as Role | undefined) ?? null;
-    if (was !== (role === 'none' ? null : role)) remember('participation', () => calendarActions.setEventRole(uid, was), () => calendarActions.setEventRole(uid, role));
+    if (was !== (role === 'none' ? null : role)) remember('participation', [`event:${uid}`], () => calendarActions.setEventRole(uid, was), () => calendarActions.setEventRole(uid, role));
     const next = { ...eventRoles.value };
     // (N/A is no role kept: the event shows none.)
     if (role && role !== 'none') next[uid] = role;

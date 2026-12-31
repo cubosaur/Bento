@@ -43,7 +43,7 @@ export function AchievementsView() {
   const sameTag = group.every((n) => n.tagId === group[0]?.tagId);
 
   return (
-    <div className="listv" onPointerDown={sel.frame}>
+    <div className="listv" data-undo="notes:achievement" onPointerDown={sel.frame}>
       <div className="listv-in">
         {/* A new one starts from a dashed card, as a category does on the Tags page. */}
         <div className="listv-head">
@@ -106,7 +106,7 @@ export function AchievementsView() {
           onClose={menu.close}
           title={many ? `${group.length} achievements` : undefined}
           choices={[
-            undoChoice(),
+            undoChoice(...group.map((n) => `note:${n.id}`)),
             'sep',
             many && tagsOn && { icon: 'tag', label: 'Tag', key: sameTag && tags.get(group[0].tagId) ? tagPath(tags, group[0].tagId!) : undefined, tags: { current: sameTag ? group[0].tagId : null, onPick: (id: string | null) => group.forEach((n) => change(n, { tagId: id }, true)) } },
             many && tagsOn && 'sep',

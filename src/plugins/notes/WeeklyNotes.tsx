@@ -13,7 +13,7 @@ import { asAddress, autoPoint, caretAtOffset, caretOffset, caretTo, highlight, o
 import { toast, useSignal } from '../../lib/signal';
 import { useStill } from '../../lib/still';
 import { TAG_COLORS } from '../../lib/tags';
-import { remember, undoChoice } from '../../lib/undo';
+import { remember, undoChoice, type About } from '../../lib/undo';
 import { setWeekNotes } from './useWeek';
 import { mondayOf, todayIso } from '../../lib/dates';
 import { TINTS, cleanHtml, isEmptyText, moveCard, parseNotes, serializeNotes, takeNewNote, tidy, withCard, type Block, type Card, type Notes, type SketchBlock } from './weekNotes';
@@ -152,7 +152,7 @@ function NoteText({ blockId, html, placeholder, onText, onBlurText }: { blockId:
         e.preventDefault();
         openLink(a.href);
       }}
-      // A text field has no right-click menu (App.tsx), also not the one of its card. (Unless its
+      // A text field has no right-click menu (SpaceMenu.tsx), also not the one of its card. (Unless its
       // card is picked with others: the menu is then for all of them, wherever it opens.)
       onContextMenu={(e) => {
         if (e.currentTarget.closest('.wn-card.picked') && document.querySelectorAll('.wn-card.picked').length > 1) return;
@@ -175,7 +175,7 @@ function Picture({ block, onDelete }: { block: Extract<Block, { type: 'image' }>
   return (
     <figure className="wn-pic" {...menu.bind}>
       <img src={localUrls.get(block.asset) ?? mediaUrl(block.asset)} width={block.nw} height={block.nh} alt="" draggable={false} />
-      {menu.at && <RowMenu at={menu.at} onClose={menu.close} choices={[undoChoice(), 'sep', { icon: 'trash', label: 'Delete picture', danger: true, onPick: onDelete }]} />}
+      {menu.at && <RowMenu at={menu.at} onClose={menu.close} choices={[{ icon: 'trash', label: 'Delete picture', danger: true, onPick: onDelete }]} />}
     </figure>
   );
 }
@@ -187,7 +187,7 @@ function SketchBox({ block, onDelete }: { block: SketchBlock; onDelete: () => vo
   return (
     <>
       <Sketch block={block} active={false} onDone={nothing} onChange={nothing} menu={menu.bind} />
-      {menu.at && <RowMenu at={menu.at} onClose={menu.close} choices={[undoChoice(), 'sep', { icon: 'trash', label: 'Delete sketch', danger: true, onPick: onDelete }]} />}
+      {menu.at && <RowMenu at={menu.at} onClose={menu.close} choices={[{ icon: 'trash', label: 'Delete sketch', danger: true, onPick: onDelete }]} />}
     </>
   );
 }
@@ -426,18 +426,27 @@ export function WeeklyNotes({ week, body, version, onChange, head }: { week: str
     setNotes(next);
     onChange(serializeNotes({ cards: next.cards.filter((c) => !emptyCard(c)) }));
   };
-  /** A step of Undo: from the notes after the last step to the notes now. */
-  const step = (label: string, alone = false) => {
+  /** A step of Undo: from the notes after the last step to the notes now. `moved`: the card that has
+   *  another place. */
+  const step = (label: string, alone = false, moved?: string) => {
     const strip = (n: Notes) => serializeNotes({ cards: n.cards.filter((c) => !emptyCard(c)) });
     const before = strip(committed.current);
     const after = strip(ref.current);
+    const [was, now] = [committed.current, ref.current].map((n) => new Map(n.cards.filter((c) => !emptyCard(c)).map((c) => [c.id, JSON.stringify(c)])));
     committed.current = ref.current;
     if (before === after) return;
-    remember(label, () => setWeekNotes(week, before), () => setWeekNotes(week, after), alone);
+    // The cards it is about; and the notes of the week, when one of them came, went or moved.
+    const about: About[] = [];
+    for (const id of new Set([...was.keys(), ...now.keys()])) {
+      if (id !== moved && was.get(id) === now.get(id)) continue;
+      about.push(`weekcard:${id}`);
+      if (id === moved || !was.has(id) || !now.has(id)) about.push(`weeknotes:${week}`);
+    }
+    remember(label, about, () => setWeekNotes(week, before), () => setWeekNotes(week, after), alone);
   };
-  const change = (next: Notes, label: string) => {
+  const change = (next: Notes, label: string, moved?: string) => {
     put(next);
-    step(label);
+    step(label, false, moved);
   };
   const cardOf = (id: string) => ref.current.cards.find((c) => c.id === id);
   const setCard = (c: Card, label?: string) => (label ? change(withCard(ref.current, tidy(c)), label) : put(withCard(ref.current, c)));
@@ -539,7 +548,7 @@ export function WeeklyNotes({ week, body, version, onChange, head }: { week: str
       window.removeEventListener('blur', cancel);
       document.body.classList.remove('dragging-card');
       setDrag(null);
-      if (on && keep && to !== from) change(moveCard(ref.current, id, to), 'move');
+      if (on && keep && to !== from) change(moveCard(ref.current, id, to), 'move', id);
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId === pointer) end(true);
@@ -555,7 +564,7 @@ export function WeeklyNotes({ week, body, version, onChange, head }: { week: str
 
   return (
     <OutsideNotes.Provider value={outside}>
-    <div className="wn">
+    <div className="wn" data-undo={`weeknotes:${week}`}>
       {/* The head of the notes, as the head of the days next to it (the line under it too). The
           notes are never put away or made larger (1.75: the buttons are gone). */}
       {head && (
@@ -603,13 +612,13 @@ export function WeeklyNotes({ week, body, version, onChange, head }: { week: str
               if (first) setFocusTo({ sel: `[data-block="${first.id}"]`, end: false });
             }}
             picked={sel.has(c.id)}
-            group={sel.group(c.id).length}
+            group={sel.group(c.id)}
             onHold={sel.hold}
             onPick={(e) => sel.click(e, c.id)}
             onTint={(tint) => tintCards(sel.group(c.id), tint)}
             onText={(blockId, html) => setText(c.id, blockId, html)}
             onTextDone={() => step('text', true)}
-            onMove={(to) => change(moveCard(ref.current, c.id, to), 'move')}
+            onMove={(to) => change(moveCard(ref.current, c.id, to), 'move', c.id)}
             fold={{
               some: notes.cards.some((x) => folded.has(x.id)),
               all: notes.cards.every((x) => folded.has(x.id)),
@@ -648,10 +657,10 @@ interface CardProps {
   dropBefore: boolean;
   dropAfter: boolean;
   onDragHead: (e: ReactPointerEvent) => void;
-  /** The card is picked with others (lib/marquee.ts), and how many the choices of its menu are
-   *  for (1: it alone). A press and a click with Ctrl or Shift pick it (true: it did). */
+  /** The card is picked with others (lib/marquee.ts), and the cards that the choices of its menu
+   *  are for (it alone, when it is not). A press and a click with Ctrl or Shift pick it (true: it did). */
   picked: boolean;
-  group: number;
+  group: string[];
   onHold: (e: ReactMouseEvent) => void;
   onPick: (e: ReactMouseEvent) => boolean;
   onTitle: (title: string) => void;
@@ -674,7 +683,7 @@ function NoteCard(p: CardProps) {
   const menu = useMenuAt();
   const first = card.blocks.findIndex((b) => b.type === 'text');
   const tint = TINTS.find((t) => t.id === card.tint);
-  const many = p.group > 1;
+  const many = p.group.length > 1;
   return (
     <article
       className={`wn-card${p.folded ? ' folded' : ''}${p.lifted !== null ? ' lifted' : ''}${p.dropBefore ? ' drop-before' : ''}${p.dropAfter ? ' drop-after' : ''}${p.picked ? ' picked' : ''}`}
@@ -748,9 +757,9 @@ function NoteCard(p: CardProps) {
           at={menu.at}
           onClose={menu.close}
           // Several cards are picked: Colour and Delete are for all of them, and a move is not there.
-          title={many ? `${p.group} notes` : undefined}
+          title={many ? `${p.group.length} notes` : undefined}
           choices={[
-            undoChoice(),
+            undoChoice(...p.group.map((id) => `weekcard:${id}`)),
             'sep',
             {
               icon: 'palette',

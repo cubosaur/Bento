@@ -10,7 +10,7 @@ import { draft, draftsOf, onBack, onWindows, own, pendingOf, queue, ready, Shado
 import { settled, track, unsaved } from '../../lib/saver';
 import { Signal } from '../../lib/signal';
 import { Changes, copyGet, copyKeys, copyPut, copyPutAll, whenIdle } from '../../lib/store';
-import { remember } from '../../lib/undo';
+import { remember, type About } from '../../lib/undo';
 import { mergeNotes, parseNotes, serializeNotes } from './weekNotes';
 
 /* How a week gets on the page (version 1.11).
@@ -523,11 +523,30 @@ function setItemsTo(versions: Map<string, Item | null>, spreadId?: string): void
   }
 }
 
+/** What a change of tasks is about (lib/undo.ts): the tasks that changed; and for one that came, went or
+ *  moved (`moved`: also inside its list) its day, and the task it is under, before and after. */
+function aboutItems(before: Map<string, Item | null>, after: Map<string, Item | null>, moved?: string): About[] {
+  const out = new Set<About>();
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const [was, now] = [before.get(id) ?? null, after.get(id) ?? null];
+    const went = id === moved || was?.day !== now?.day || was?.parentId !== now?.parentId;
+    // (Only numbered again, for another one: not about it.)
+    if (!went && JSON.stringify({ ...was, sort: 0 }) === JSON.stringify({ ...now, sort: 0 })) continue;
+    out.add(`task:${id}`);
+    if (went)
+      for (const i of [was, now]) {
+        if (i) out.add(`day:${i.day}`);
+        if (i?.parentId) out.add(`task:${i.parentId}`);
+      }
+  }
+  return [...out];
+}
+
 /** A change of tasks, as one part of a step of Undo (lib/undo.ts): the versions before and after. */
-function rememberItems(label: string, before: Map<string, Item | null>, after: Map<string, Item | null>, spreadId?: string): void {
+function rememberItems(label: string, before: Map<string, Item | null>, after: Map<string, Item | null>, spreadId?: string, moved?: string): void {
   if ([...after].every(([id, v]) => JSON.stringify(v) === JSON.stringify(before.get(id) ?? null))) return;
   // A text is kept when its field is left: a step of its own (the click that left it is another one).
-  remember(label, () => setItemsTo(before, spreadId), () => setItemsTo(after, spreadId), label === 'edit');
+  remember(label, aboutItems(before, after, moved), () => setItemsTo(before, spreadId), () => setItemsTo(after, spreadId), label === 'edit');
 }
 
 /** What a change of a task is, in a word for "Undo …". */
@@ -894,8 +913,9 @@ export function useWeek(start: string) {
       for (const c of s.changed) all2.set(c.id, c);
       for (const g of p.gone) all2.delete(g.id);
       if (!all2.size) return;
-      const ids = [...all2.keys(), ...p.gone.map((i) => i.id)];
-      rememberItems('move', versionsIn(ids, all), versionsIn(ids, p.list));
+      // (The task itself may keep its number while the others get new ones.)
+      const ids = [id, ...all2.keys(), ...p.gone.map((i) => i.id)];
+      rememberItems('move', versionsIn(ids, all), versionsIn(ids, p.list), undefined, id);
       setItems(p.list);
       for (const i of all2.values()) save(i);
       for (const i of p.gone) dropItem(i.id);
@@ -912,7 +932,7 @@ export function useWeek(start: string) {
     const was = item.seriesId ? seriesRef.current.find((s) => s.id === item.seriesId) : undefined;
     const old: Rule | null = was ? { unit: was.unit, every: was.every, weekdays: was.weekdays, until: was.until } : null;
     const sid = item.seriesId ?? newId();
-    remember('repeat', () => void applyRepeat(id, item.day, sid, old), () => void applyRepeat(id, item.day, sid, rule));
+    remember('repeat', [`task:${id}`, `series:${sid}`], () => void applyRepeat(id, item.day, sid, old), () => void applyRepeat(id, item.day, sid, rule));
     await applyRepeat(id, item.day, sid, rule);
   }, []);
 

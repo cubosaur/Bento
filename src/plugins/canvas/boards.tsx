@@ -86,7 +86,7 @@ export function boardChoices(list: Board[], tags: TagTree, { page, onRename }: {
   const allLocked = list.every((b) => b.locked);
   const tag = sameTag ? tags.get(list[0].tagId) : undefined;
   return [
-    undoChoice(),
+    undoChoice(...list.map((b) => `canvas:${b.id}`)),
     'sep',
     page && !!one && { icon: 'expand', label: 'Open', onPick: () => openBoard(one.id) },
     !!one && { icon: 'pen', label: 'Rename', onPick: onRename },

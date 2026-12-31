@@ -58,7 +58,7 @@ export function KanbanView({ mobile }: PageProps) {
   const board = shownBoard(d, open);
   if (!board)
     return (
-      <div className="kb kb-none">
+      <div className="kb kb-none" data-undo="boards:all">
         <button className="new-card" onClick={newBoard}>
           <Icon name="plus" size={16} />
           <span>New board</span>
@@ -343,7 +343,7 @@ function BoardPage({ board, d, mobile }: { board: Board; d: Boards; mobile: bool
         {columns
           .filter((c) => !shut.includes(c))
           .map((column, i) => (
-            <section key={column.id} className="kb-col" data-drop={column.id} aria-label={column.name} style={{ '--i': i } as CSSProperties}>
+            <section key={column.id} className="kb-col" data-drop={column.id} data-undo={`column:${column.id}`} aria-label={column.name} style={{ '--i': i } as CSSProperties}>
               {heading(column)}
               {cardList(column, 'plain')}
               <AddLine column={column} />
@@ -367,14 +367,14 @@ function BoardPage({ board, d, mobile }: { board: Board; d: Boards; mobile: bool
       const big = column.id === bigId;
       if (big || renaming === column.id)
         return (
-          <section key={column.id} className={`kb-part ${big ? 'big' : 'small'}`} data-drop={column.id} aria-label={column.name} style={{ '--i': i } as CSSProperties}>
+          <section key={column.id} className={`kb-part ${big ? 'big' : 'small'}`} data-drop={column.id} data-undo={`column:${column.id}`} aria-label={column.name} style={{ '--i': i } as CSSProperties}>
             {heading(column)}
             {(big || !mobile) && cardList(column, big ? 'full' : 'title')}
             {(big || !mobile) && <AddLine column={column} />}
           </section>
         );
       return (
-        <section key={column.id} className={`kb-part small${mobile ? isOver(column) : ''}`} data-drop={column.id} aria-label={column.name} style={{ '--i': i } as CSSProperties}>
+        <section key={column.id} className={`kb-part small${mobile ? isOver(column) : ''}`} data-drop={column.id} data-undo={`column:${column.id}`} aria-label={column.name} style={{ '--i': i } as CSSProperties}>
           <button className="kb-h" title={mobile ? undefined : 'Make it large'} {...about({ column: column.id })} onClick={() => makeLarge(board.id, column.id)}>
             <span className="kb-cap">{column.name}</span>
             {count(column)}
@@ -417,7 +417,7 @@ function BoardPage({ board, d, mobile }: { board: Board; d: Boards; mobile: bool
       {columns.map((column, i) => {
         const shut = folded.includes(column.id);
         return (
-          <section key={column.id} className={`kb-row${shut ? isOver(column) : ''}`} data-drop={column.id} aria-label={column.name} style={{ '--i': i } as CSSProperties}>
+          <section key={column.id} className={`kb-row${shut ? isOver(column) : ''}`} data-drop={column.id} data-undo={`column:${column.id}`} aria-label={column.name} style={{ '--i': i } as CSSProperties}>
             {heading(
               column,
               <button className="icon-btn quiet fold-btn" aria-expanded={!shut} aria-label={shut ? 'Unfold' : 'Fold'} onClick={() => fold(column.id, !shut)}>
@@ -443,7 +443,7 @@ function BoardPage({ board, d, mobile }: { board: Board; d: Boards; mobile: bool
   // (The menus and dialogs are not in the page itself: a press in them is no press on the board.)
   return (
     <>
-      <div ref={root} className={`kb ${look}`} onPointerDown={still ? undefined : picked.frame}>
+      <div ref={root} className={`kb ${look}`} data-undo={`board:${board.id} boards:all`} onPointerDown={still ? undefined : picked.frame}>
         {look === 'box' ? inBox() : look === 'rows' ? inRows() : inColumns()}
         {drag && first && (
           <div ref={ghost} className="kb-ghost" data-count={drag.ids.length > 1 ? drag.ids.length : undefined} style={{ width: drag.w, height: drag.h }}>

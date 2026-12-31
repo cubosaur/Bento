@@ -224,6 +224,7 @@ export function setDay(day: string, change: Partial<Day>): void {
   put(day, next);
   remember(
     change.period !== undefined ? 'period day' : 'migraine day',
+    [`health:${day}`],
     () => put(day, before),
     () => put(day, next),
   );

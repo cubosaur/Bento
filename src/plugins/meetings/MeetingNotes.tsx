@@ -378,7 +378,7 @@ export function MeetingNotes({ start, setStart }: PageProps) {
     });
 
   return (
-    <div className="listv" ref={box} onPointerDown={sel.frame}>
+    <div className="listv" ref={box} data-undo={`notes:${KIND}`} onPointerDown={sel.frame}>
       <div className="listv-in">
         {/* A new note starts from a dashed card, as a category does on the Tags page. By week it
             is a note of the week that shows (today, or its Monday). */}
@@ -447,7 +447,7 @@ export function MeetingNotes({ start, setStart }: PageProps) {
             many
               ? [
                   // Several notes are picked: a choice is for all of them.
-                  undoChoice(),
+                  undoChoice(...groupIds.map((id) => `note:${id}`)),
                   'sep',
                   tagsOn && { icon: 'tag', label: 'Tag', key: sameTag && tags.get(chosen[0].tagId) ? tagPath(tags, chosen[0].tagId!) : undefined, tags: { current: sameTag ? chosen[0].tagId : null, onPick: (id: string | null) => chosen.forEach((n) => change(n, { tagId: id }, true)) } },
                   tagsOn && 'sep',
@@ -457,7 +457,7 @@ export function MeetingNotes({ start, setStart }: PageProps) {
                   { icon: 'trash', label: 'Delete', danger: true, onPick: () => removeAll(groupIds) },
                 ]
               : [
-                  undoChoice(),
+                  undoChoice(`note:${askedNote.id}`),
                   'sep',
                   !!addTask && picked.length > 0 && { icon: 'plus', label: 'Add to today', onPick: () => toTasks(askedNote.id, picked) },
                   !!addTask && picked.length > 0 && 'sep',

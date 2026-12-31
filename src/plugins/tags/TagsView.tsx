@@ -495,7 +495,7 @@ export function TagsView() {
   const mergeInto = merging ? tree.get(merging.parentId) : undefined;
 
   return (
-    <div className={`tagsv${drag ? ' is-dragging' : ''}`}>
+    <div className={`tagsv${drag ? ' is-dragging' : ''}`} data-undo="tags:all">
       {/* Add new tag: a dashed card over the whole width at the top, as on the pages of notes
           (1.56; until then "New category" was the last card). It makes a tag at
           the top (a category); a tag dragged onto it becomes one. */}
@@ -526,6 +526,7 @@ export function TagsView() {
               style={{ '--c': tree.color(root.id), '--i': i } as CSSProperties}
               data-drop={root.id}
               data-cat={root.id}
+              data-undo={`tag:${root.id}`}
             >
               {head(root)}
               {open && (
@@ -552,7 +553,7 @@ export function TagsView() {
           at={menu.at}
           onClose={menu.close}
           choices={((tag: Tag) => [
-            undoChoice(),
+            undoChoice(`tag:${tag.id}`),
             'sep' as const,
             // (Not while the sub-tags are hidden: the new one would be one of them.)
             { icon: 'plus', label: 'Add a tag under it', disabled: !sub, onPick: () => line(tag.id, null) },

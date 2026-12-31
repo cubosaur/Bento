@@ -35,7 +35,7 @@ export function CanvasMenu({ editor, session }: { editor: Editor; session: Sessi
   const isLocked = sel.length > 0 && sel.every((e) => e.locked);
 
   const picked = (): (Choice | false | null)[] => [
-    undoChoice(),
+    undoChoice(...sel.map((e) => `thing:${e.id}`)),
     'sep',
     single?.type === 'link' && { icon: 'link', label: 'Open link', onPick: () => openLink(single) },
     !!single && !isLocked && ['text', 'sticky', 'shape', 'frame'].includes(single.type) && { icon: 'text', label: single.type === 'frame' ? 'Rename' : 'Write', key: key('Enter'), onPick: () => editor.startEditing(single.id) },
@@ -94,8 +94,8 @@ export function CanvasMenu({ editor, session }: { editor: Editor; session: Sessi
   const empty = (): (Choice | false | null)[] => {
     const frames = framesInOrder(session.store.all());
     return [
-      undoChoice(),
-      redoChoice(),
+      undoChoice(`surface:${session.id}`),
+      redoChoice(`surface:${session.id}`),
       'sep',
       { icon: 'image', label: 'Add a picture', key: key('I'), onPick: () => editor.pickFiles(at.world) },
       { icon: 'text', label: 'Add a text', key: key('T'), onPick: () => editor.createTextLike('text', at.world) },

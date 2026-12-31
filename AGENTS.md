@@ -48,7 +48,7 @@ Look at a change of the page at 1280 × 800 and at 375 × 780, dark and light. T
 - Copy first, then the server: a start shows the copy on the device (`src/lib/store.ts`), and the answer of the server replaces it, but for what changed here after the question. What comes with `/api/boot` is registered with `bootList` or `bootSignal`. A server that is away is asked again by `nudge` alone: no loop of its own in a plugin.
 - A setting is one for all devices: `synced` or `syncedFields` (`src/lib/prefs.ts`). On the device stays only a view (what is folded or open, a filter), and what is of the device (a fingerprint, a reminder that already told). What the first paint needs (the look, the text size) is kept there as well, and `index.html` reads it.
 - The journal, Health and locked canvases are never in the copy on the device, in a log, in a hint, in a widget or in `/api/boot`. A route that gives them asks for the key of the lock first. Written without a connection, they are sealed for the server (`src/lib/seal.ts`, `worker/seal.ts`).
-- Every change a person makes is a step of Undo (`remember` in `src/lib/undo.ts`): all that one action did is one step. A part that cannot always run says so with `can`. A canvas has steps of its own.
+- Every change a person makes is a step of Undo (`remember` in `src/lib/undo.ts`): all that one action did is one step. It says what it is `about`: the thing that changed, and for one that came, went or moved also its place. A part that cannot always run says so with `can`. A canvas has steps of its own.
 - What Bento works out from the data (on which days an event is, what a streak is) is in `shared/`, once: the page and the door for agents must say the same.
 - Nothing is lost by turning something off, by a new version or by a move to another server.
 
@@ -87,7 +87,8 @@ Look at a change of the page at 1280 × 800 and at 375 × 780, dark and light. T
 
 **Menus**
 - What can be done with a thing is in its right-click menu, by finger with touch and hold (`useMenuAt`, `RowMenu`). No small buttons that show only under the pointer. The menu of the browser shows nowhere, also not in fields.
-- A list inside a menu opens in the same menu, with a way back. A choice that is not possible now is `disabled`, not left out. Labels are never cut. Undo is the first row.
+- A list inside a menu opens in the same menu, with a way back. A choice that is not possible now is `disabled`, not left out. Labels are never cut.
+- Undo is the first row, and only in the menu of what the last step was about (`undoChoice`): the thing itself, or the empty place it came to or left (`data-undo`, `SpaceMenu.tsx`). Else it is left out. Ctrl+Z works from anywhere.
 - A line in a menu is `.sep`: a border, never a box of 1 px (Windows at 150% draws that thick or thin).
 - Menus stand over dialogs. Escape closes the menu, then leaves the field, then closes the dialog on top.
 

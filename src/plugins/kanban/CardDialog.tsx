@@ -22,15 +22,21 @@ export function CardDialog({ card, board, label, column, onClose }: { card: Card
   /** On with the next line: the field of the sub-task after this one, else the one for a new one. */
   const goTo = (at: number) => steps.current?.querySelectorAll<HTMLElement>('textarea, input')[at]?.focus();
   const moveStep = (step: Step, by: -1 | 1) =>
-    changeSteps(card.id, 'move', (all) => {
-      const at = all.findIndex((s) => s.id === step.id);
-      const rest = all.filter((s) => s.id !== step.id);
-      return [...rest.slice(0, at + by), all[at], ...rest.slice(at + by)];
-    });
-  const stepChoices = (step: Step): Choice[] => {
+    changeSteps(
+      card.id,
+      'move',
+      (all) => {
+        const at = all.findIndex((s) => s.id === step.id);
+        const rest = all.filter((s) => s.id !== step.id);
+        return [...rest.slice(0, at + by), all[at], ...rest.slice(at + by)];
+      },
+      false,
+      step.id,
+    );
+  const stepChoices = (step: Step): (Choice | false)[] => {
     const at = card.steps.findIndex((s) => s.id === step.id);
     return [
-      undoChoice(),
+      undoChoice(`step:${step.id}`),
       'sep',
       { icon: 'up', label: 'Move up', disabled: at <= 0, onPick: () => moveStep(step, -1) },
       { icon: 'down', label: 'Move down', disabled: at >= card.steps.length - 1, onPick: () => moveStep(step, 1) },

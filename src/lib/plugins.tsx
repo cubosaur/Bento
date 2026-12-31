@@ -203,7 +203,7 @@ export function placePlugin(id: string, beforeId: string | null): void {
   if (order.join() === was.join()) return;
   setOrder(order);
   // (A tab is dragged where the person works, so it can be moved by mistake: 1.116.)
-  remember('move tab', () => setOrder(was), () => setOrder(order));
+  remember('move tab', ['tabs:all'], () => setOrder(was), () => setOrder(order));
 }
 
 /** The order of the plugins of this Bento. (One it does not have keeps its place in what is kept:

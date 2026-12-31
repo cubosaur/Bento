@@ -16,7 +16,7 @@ import { useTags, useTagsOn, type TagTree } from '../../lib/tags';
 import { teamsAsk } from './teamsImport';
 import { deleteRepeat, keepChange } from './repeatEdit';
 import { copied, copiedRepeats, copyEvent, newEventAsk, pastedEvent } from './eventClip';
-import { eventsOn, useEvents } from './events';
+import { aboutDay, aboutEvent, eventsOn, useEvents } from './events';
 import { TeamsImport } from './TeamsDialog';
 import { redoChoice, undoChoice } from '../../lib/undo';
 import { useStill } from '../../lib/still';
@@ -835,7 +835,7 @@ export function CalendarView({ start, mobile, onWeek, go }: { start: string; mob
       width={176}
       onClose={menu.close}
       choices={[
-        undoChoice(),
+        undoChoice(aboutEvent(asked)),
         'sep',
         ...notesChoice(asked, askedAt.current?.day ?? asked.day, go),
         { icon: 'pen', label: 'Edit', disabled: !!asked.source, onPick: () => form?.id !== asked.id && show(shown.find((e) => e.id === asked.id) ?? asked, askedAt.current?.day) },
@@ -910,8 +910,8 @@ export function CalendarView({ start, mobile, onWeek, go }: { start: string; mob
         { icon: 'plus', label: 'New event', onPick: () => create(slot.day, slot.min ?? 9 * 60) },
         { icon: 'paste', label: 'Paste', key: copy ? 'Ctrl+V' : undefined, disabled: !copy, onPick: () => paste(slot.day, slot.min) },
         'sep',
-        undoChoice(),
-        redoChoice(),
+        undoChoice(aboutDay(slot.day)),
+        redoChoice(aboutDay(slot.day)),
       ]}
     />
   );

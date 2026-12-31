@@ -10,7 +10,7 @@ import { useTags, type TagTree } from '../../lib/tags';
 import { redoChoice, undoChoice } from '../../lib/undo';
 import { copied, copiedRepeats, newEventAsk, pastedEvent } from './eventClip';
 import { eventTagChoice, NotesMark, notesChoice, useHasNotes } from './EventTag';
-import { useDayEvents } from './events';
+import { aboutDay, aboutEvent, useDayEvents } from './events';
 import { calendarActions } from './gcal';
 import { PasteAsk } from './PasteAsk';
 import { keepChange } from './repeatEdit';
@@ -30,7 +30,8 @@ const minuteNow = () => {
  *  started yet (1.35): above it what started, under it what is to come. When the
  *  last one of today is over, a line under it says so (1.77). A right click on
  *  the free place of the column (touch and hold) has what a free place of the calendar has (1.77):
- *  New event (it opens in the calendar), Paste of a copied event, Undo, Redo. */
+ *  New event (it opens in the calendar), Paste of a copied event, and Undo or Redo of what came to
+ *  this day or left it. */
 export function DayMeetings({ day, isToday, go }: Slots['notes.day']) {
   const tags = useTags();
   const { events, save: saveEvent } = useDayEvents(day);
@@ -80,8 +81,8 @@ export function DayMeetings({ day, isToday, go }: Slots['notes.day']) {
             },
             { icon: 'paste', label: 'Paste', disabled: !copy, onPick: () => (copiedRepeats() ? setAskPaste(true) : pasteHere(false)) },
             'sep',
-            undoChoice(),
-            redoChoice(),
+            undoChoice(aboutDay(day)),
+            redoChoice(aboutDay(day)),
           ]}
         />
       )}
@@ -121,7 +122,7 @@ function EventChip({ e, day, tags, go, goCalendar, saveEvent }: { e: CalEvent; d
           width={176}
           onClose={menu.close}
           choices={[
-            undoChoice(),
+            undoChoice(aboutEvent(e)),
             'sep',
             ...notesChoice(e, day, go),
             eventTagChoice(e, tags, (tagId) => void keepChange(saveEvent, e, day, { ...e, tagId })),

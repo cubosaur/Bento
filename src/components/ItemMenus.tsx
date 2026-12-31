@@ -90,6 +90,11 @@ export function RowMenu({ at, anchor, choices, width = 216, title, onClose }: { 
   const inner = sub && sub !== 'sep' && (sub.sub || sub.tags) ? sub : null;
   const list = inner?.sub ?? choices;
   const tags = inner?.tags;
+  /** A line stands only between two choices (Undo over it is not always there). */
+  const parts = (i: number) => {
+    const next = list.slice(i + 1).find(Boolean);
+    return !!next && next !== 'sep' && list.slice(0, i).some((c) => c && c !== 'sep');
+  };
   return (
     <Floating at={at} anchor={anchor} width={tags ? TAG_MENU_W : width} grow className={`item-menu${tags ? ' tag-menu' : ''}`} measure={open} onClose={onClose}>
       {/* How many things the menu is for (several are picked), as the menu of a task says it. */}
@@ -110,7 +115,7 @@ export function RowMenu({ at, anchor, choices, width = 216, title, onClose }: { 
         />
       )}
       {!tags && list.map((c, i) =>
-        !c ? null : c === 'sep' ? (
+        !c || (c === 'sep' && !parts(i)) ? null : c === 'sep' ? (
           <div key={i} className="sep" />
         ) : c.slide ? (
           <label key={`${open ?? ''}:${i}`} className="menu-slide">

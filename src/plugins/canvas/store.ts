@@ -7,7 +7,7 @@ import { holdSave, settled, track } from '../../lib/saver';
 import { Changes, copyDelete, copyGet, copyPut } from '../../lib/store';
 import { Signal, toast } from '../../lib/signal';
 import { tagHolder } from '../../lib/tags';
-import { remember, undoPlace, type Can } from '../../lib/undo';
+import { remember, undoPlace, type About, type Can } from '../../lib/undo';
 import { coverOf, wordsOf } from '../../../shared/canvas/coverData';
 import { CanvasStore, sameThing, Session, stepped, type Changed, type Now } from './doc';
 import { dropPreviews } from './media';
@@ -253,6 +253,13 @@ function putBoard(b: Board): void {
   void saveBoard(b, was);
 }
 
+/** What a step of Undo is about (lib/undo.ts). A canvas that came, went or moved: it, the groups it is
+ *  or was in, and the page. A group: it and the page. The tray: its things and all of it. (On a canvas:
+ *  `rememberOn`, its things and its surface.) */
+const aboutBoard = (id: string, ...inGroups: (string | null)[]): About[] => [`canvas:${id}`, 'canvases:all', ...inGroups.flatMap((g): About[] => (g ? [`canvasgroup:${g}`] : []))];
+const aboutGroup = (g: Group): About[] => [`canvasgroup:${g.id}`, 'canvases:all'];
+const aboutTray = (items: TrayItem[]): About[] => ['tray:all', ...items.map((t): About => `tray:${t.id}`)];
+
 /** Canvases that were made in this window and have nothing done on them yet: only so long can Undo
  *  take the whole canvas away (what takes that step off, by canvas). */
 const untouched = new Map<string, () => void>();
@@ -266,6 +273,7 @@ export function newBoard(name: string, groupId: string | null, tagId: string | n
     b.id,
     remember(
       'new canvas',
+      aboutBoard(b.id, b.groupId),
       () => dropBoard(b.id),
       () => putBoard(b),
       false,
@@ -287,7 +295,8 @@ export function changeBoard(id: string, change: Partial<Pick<Board, 'name' | 'gr
     if (cur) putBoard({ ...cur, ...v });
   };
   to(next)();
-  remember(change.name !== undefined ? 'rename' : change.groupId !== undefined ? 'move canvas' : 'tag', to(was), to(next));
+  const moved = change.groupId !== undefined;
+  remember(change.name !== undefined ? 'rename' : moved ? 'move canvas' : 'tag', moved ? aboutBoard(id, was.groupId, next.groupId) : [`canvas:${id}`], to(was), to(next));
 }
 
 /** The lock of a canvas on or off. Off, or on without a PIN yet, asks for one first. */
@@ -366,6 +375,7 @@ export function deleteBoards(list: Board[]): void {
   const step = () =>
     remember(
       label,
+      gone.flatMap((b) => aboutBoard(b.id, b.groupId)),
       back,
       () => gone.forEach((b) => dropBoard(b.id)),
       true,
@@ -406,6 +416,7 @@ export function duplicateBoard(b: Board): void {
         to,
         remember(
           'duplicate',
+          aboutBoard(to, out.groupId),
           () => dropBoard(to),
           () => putBoard(out),
           true,
@@ -442,6 +453,7 @@ export function newGroup(name: string): string {
   putGroup(g);
   remember(
     'new group',
+    aboutGroup(g),
     () => dropGroup(g.id),
     () => putGroup(g),
   );
@@ -454,6 +466,7 @@ export function renameGroup(g: Group, name: string): void {
   putGroup(next);
   remember(
     'rename',
+    [`canvasgroup:${g.id}`],
     () => putGroup(g),
     () => putGroup(next),
   );
@@ -471,6 +484,7 @@ export function moveGroup(g: Group, by: -1 | 1): void {
   putGroup(next);
   remember(
     'move group',
+    aboutGroup(g),
     () => putGroup(g),
     () => putGroup(next),
   );
@@ -481,6 +495,7 @@ export function deleteGroup(g: Group): void {
   dropGroup(g.id);
   remember(
     'delete group',
+    aboutGroup(g),
     () => putGroup(g),
     () => dropGroup(g.id),
   );
@@ -511,6 +526,7 @@ export function addToTray(items: NewTrayItem[]): void {
   made.forEach(putTray);
   remember(
     made.length > 1 ? `add ${made.length} to the tray` : 'add to the tray',
+    aboutTray(made),
     () => made.forEach((t) => dropTray(t.id)),
     () => made.forEach(putTray),
   );
@@ -522,6 +538,7 @@ export function takeFromTray(items: TrayItem[], label = 'delete from the tray'):
   items.forEach((t) => dropTray(t.id));
   remember(
     label,
+    aboutTray(items),
     () => items.forEach(putTray),
     () => items.forEach((t) => dropTray(t.id)),
   );
@@ -883,6 +900,7 @@ beforeLeave.add(() => [...waiting.keys()].forEach((id) => void save(id)));
 function rememberOn(id: string, label: string, c: Changed, alone: boolean): void {
   remember(
     label,
+    [`surface:${id}`, ...[...c.keys()].map((k): About => `thing:${k}`)],
     () => putBack(id, c, true),
     () => putBack(id, c, false),
     alone,

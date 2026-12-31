@@ -17,9 +17,10 @@ import { toast, useSignal } from './lib/signal';
 import { splashDone, splashStep, splashUnderBar } from './lib/splash';
 import { startTabDrag, tabBox } from './lib/tabDrag';
 import { activeTab, addEmpty, addTabs, EMPTY, hasTabs, newTab, nowSays, patchTab, strip, viewInWindow } from './lib/tabs';
-import { redo, redoChoice, undo, undoChoice, undoKey } from './lib/undo';
+import { redo, undo, undoKey } from './lib/undo';
 import { RowMenu } from './components/ItemMenus';
 import { HostDialogs } from './components/HostDialogs';
+import { SpaceMenu } from './components/SpaceMenu';
 import { Tabs } from './components/Tabs';
 import { NewTab } from './views/NewTab';
 
@@ -182,25 +183,6 @@ export function App() {
     // The pages of the other tabs, while nothing else is to do (lib/later.tsx).
     warmParts();
   }, [booted, waits]);
-
-  // The right-click menu of the browser or of the Windows app (Back, Paste, Inspect) never shows,
-  // also not in a text field: a right click shows only a menu of Bento, where the thing under
-  // the pointer has one (a task: WeekView). Copy and paste stay on the keys.
-  // A right click where nothing of Bento has a menu of its own (an empty place of a day, of a
-  // page) shows Undo and Redo (1.57). A thing with a menu took the event first
-  // (it prevented the default, or useMenuAt marked it); a field has none.
-  const [spaceMenu, setSpaceMenu] = useState<{ x: number; y: number } | null>(null);
-  useEffect(() => {
-    const off = (e: MouseEvent) => {
-      const taken = e.defaultPrevented || (e as MouseEvent & { bentoMenu?: boolean }).bentoMenu;
-      e.preventDefault();
-      const target = e.target as HTMLElement | null;
-      if (taken || target?.closest?.('input, textarea, select, [contenteditable="true"], [data-popover], .dialog-backdrop')) return;
-      setSpaceMenu({ x: e.clientX, y: e.clientY });
-    };
-    window.addEventListener('contextmenu', off);
-    return () => window.removeEventListener('contextmenu', off);
-  }, []);
 
   // Ctrl+Z takes back the last change, Ctrl+Y (or Ctrl+Shift+Z) does it again (1.57, lib/undo.ts).
   // Not in a field (its own undo for its text) and not while a dialog is open. (Until 1.69 also
@@ -440,7 +422,7 @@ export function App() {
 
       <div className="shell">
         {!pinned && <div className={`drawer-back${open ? ' open' : ''}`} onPointerDown={() => setNavOpen(false)} />}
-        <aside className={`sidebar${pinned ? '' : ' over'}${open ? ' open' : ''}${TOUCH_DEVICE ? ' touch' : ''}`}>
+        <aside className={`sidebar${pinned ? '' : ' over'}${open ? ' open' : ''}${TOUCH_DEVICE ? ' touch' : ''}`} data-undo="tabs:all">
           <nav className="nav" aria-label="Main" ref={tabBox}>
             {shown.map((p) => navItem(p.id, p.icon, p.name, p.mark))}
           </nav>
@@ -476,7 +458,7 @@ export function App() {
       {/* The dialogs of plugins that any page can ask for. */}
       <Slot name="overlay" />
       <HostDialogs />
-      {spaceMenu && <RowMenu at={spaceMenu} width={200} onClose={() => setSpaceMenu(null)} choices={[undoChoice(), redoChoice()]} />}
+      <SpaceMenu />
       {navMenu && (
         <RowMenu
           at={navMenu}

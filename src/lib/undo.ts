@@ -19,13 +19,24 @@ import { Signal, toast } from './signal';
  * The steps live in this window only, the last MAX of them.
  *
  * A canvas that is open has steps of its own (`undoPlace`): Ctrl+Z in it takes back what was done
- * there, never something of another page, and not the canvas itself. All other pages share theirs. */
+ * there, never something of another page, and not the canvas itself. All other pages share theirs.
+ *
+ * Ctrl+Z takes back the last step wherever the pointer is. A menu has Undo only when it is the menu of
+ * what the last step was about (2.22, `About`): the thing that changed, or the place where a thing
+ * came, went or moved, so what is deleted can be put back from there. An empty place says with
+ * `data-undo` what it is (components/SpaceMenu.tsx). */
 
 /** Whether a part of a step can run now: 'later' (it is locked: the step stays where it is), 'never'
  *  (what it was about is gone: the step goes). The part itself says why, in a toast. */
 export type Can = 'yes' | 'later' | 'never';
 
+/** A thing or a place, a word for its kind and its id: `task:…`, `day:2026-12-30`. */
+export type About = `${string}:${string}`;
+/** What a change is about. A function where the places cannot be listed (the days of a repeat). */
+export type Touched = (About | ((asked: string) => boolean))[];
+
 interface Part {
+  about: Touched;
   undo: () => void;
   redo: () => void;
   can?: (back: boolean) => Can;
@@ -61,13 +72,13 @@ export function undoPlace(place: string): void {
   tell();
 }
 
-/** A change the person made: how to take it back, and how to do it again. `alone`: a step of
+/** A change the person made: what it is about, how to take it back, and how to do it again. `alone`: a step of
  *  its own (a text kept when its field is left: the click that left it is another action). `can`: asked
  *  before any part of the step runs. `place`: where it belongs, when that is not where the person is.
  *  Gives what takes the change off the steps again, for one that must not be taken back any more. */
-export function remember(label: string, undo: () => void, redo: () => void, alone = false, can?: Part['can'], place = here): () => void {
+export function remember(label: string, about: Touched, undo: () => void, redo: () => void, alone = false, can?: Part['can'], place = here): () => void {
   if (replaying) return () => undefined;
-  const part: Part = { undo, redo, can };
+  const part: Part = { about, undo, redo, can };
   if (open?.place === place && !alone) open.parts.push(part);
   else {
     const step: Step = { label, parts: [part], place };
@@ -154,12 +165,19 @@ export function redo(): void {
   say(`Redone: ${step.label}`);
 }
 
-/** Undo and Redo in a menu (RowMenu): off while there is nothing to take back or do again. */
-export function undoChoice(): Exclude<Choice, 'sep'> {
-  const what = history.value.undo;
-  return { icon: 'undo', label: what ? `Undo ${what}` : 'Undo', key: TOUCH_DEVICE ? undefined : 'Ctrl+Z', disabled: !what, onPick: undo };
+/** The next step of a list, when it is about one of these. */
+function stepAbout(steps: Step[], asked: string[]): Step | undefined {
+  const step = steps[lastOf(steps, here)];
+  return step?.parts.some((p) => p.about.some((a) => (typeof a === 'function' ? asked.some(a) : asked.includes(a)))) ? step : undefined;
 }
-export function redoChoice(): Exclude<Choice, 'sep'> {
-  const what = history.value.redo;
-  return { icon: 'redo', label: what ? `Redo ${what}` : 'Redo', key: TOUCH_DEVICE ? undefined : 'Ctrl+Y', disabled: !what, onPick: redo };
+
+/** Undo and Redo in the menu of these things or of this place (RowMenu): none when the next step is
+ *  about something else. */
+export function undoChoice(...asked: string[]): Exclude<Choice, 'sep'> | false {
+  const step = stepAbout(done, asked);
+  return !!step && { icon: 'undo', label: `Undo ${step.label}`, key: TOUCH_DEVICE ? undefined : 'Ctrl+Z', onPick: undo };
+}
+export function redoChoice(...asked: string[]): Exclude<Choice, 'sep'> | false {
+  const step = stepAbout(undone, asked);
+  return !!step && { icon: 'redo', label: `Redo ${step.label}`, key: TOUCH_DEVICE ? undefined : 'Ctrl+Y', onPick: redo };
 }

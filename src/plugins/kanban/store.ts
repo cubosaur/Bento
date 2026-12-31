@@ -4,7 +4,7 @@ import { equal, own, pendingOf, queue, ready, Shadow } from '../../lib/outbox';
 import { Signal } from '../../lib/signal';
 import { Changes, copyGet, copyPut } from '../../lib/store';
 import { TAG_COLOR_NEXT } from '../../lib/tags';
-import { remember } from '../../lib/undo';
+import { remember, type About } from '../../lib/undo';
 import { cardsOf, columnsOf, doneOf, FIRST_COLUMNS, inOrder, labelsOf, NO_BOARDS, placeAt, type Board, type Boards, type Card, type Column, type Label, type Step } from '../../../shared/kanban';
 import { setView, view } from './prefs';
 
@@ -138,8 +138,29 @@ interface Edit<P extends Part = Part> {
   part: P;
   before: Things[P] | null;
   after: Things[P] | null;
+  /** Only its place in the list is numbered again, for another one. */
+  numbered?: boolean;
 }
-const edit = <P extends Part>(part: P, before: Things[P] | null, after: Things[P] | null): Edit => ({ part, before, after }) as Edit;
+const edit = <P extends Part>(part: P, before: Things[P] | null, after: Things[P] | null, numbered = false): Edit => ({ part, before, after, numbered }) as Edit;
+
+/** What is in what: the menu of a column asks Undo about what came to it or left it, too. */
+const boxOf = ({ part }: Edit, thing: Things[Part]): About => (part === 'cards' ? `column:${(thing as Card).columnId}` : part === 'boards' ? 'boards:all' : `board:${(thing as Column | Label).boardId}`);
+const KIND: Record<Part, string> = { boards: 'board', columns: 'column', labels: 'label', cards: 'card' };
+/** What a step of Undo is about (lib/undo.ts): the things that changed (of a card also the sub-tasks),
+ *  and for one that came, went or moved what it is in, before and after. (A label has no menu of its
+ *  own: any change of it is one of its board.) */
+function aboutEdits(edits: Edit[]): About[] {
+  return edits.flatMap((e): About[] => {
+    if (e.numbered) return [];
+    const { part, before, after } = e;
+    const out: About[] = [`${KIND[part]}:${(after ?? before)!.id}`];
+    if (part === 'labels' || !before || !after || before.sort !== after.sort || boxOf(e, before) !== boxOf(e, after)) for (const thing of [before, after]) if (thing) out.push(boxOf(e, thing));
+    if (part !== 'cards') return out;
+    const [was, now] = [before, after].map((c) => (c as Card | null)?.steps ?? []);
+    for (const s of [...was, ...now]) if (!equal(was.find((x) => x.id === s.id), now.find((x) => x.id === s.id))) out.push(`step:${s.id}`);
+    return out;
+  });
+}
 
 /** Undo or Redo of it: only the fields it changed, so what was changed elsewhere since stays. */
 function turn({ part, before, after }: Edit, back: boolean): void {
@@ -152,9 +173,10 @@ function turn({ part, before, after }: Edit, back: boolean): void {
   put(part, to.id, { ...now, ...Object.fromEntries(fields) } as Things[Part]);
 }
 
-const undoable = (label: string, edits: Edit[], alone = false) =>
+const undoable = (label: string, edits: Edit[], alone = false, more: About[] = []) =>
   remember(
     label,
+    [...aboutEdits(edits), ...more],
     () => [...edits].reverse().forEach((e) => turn(e, true)),
     () => edits.forEach((e) => turn(e, false)),
     alone,
@@ -162,18 +184,18 @@ const undoable = (label: string, edits: Edit[], alone = false) =>
 
 /** What the person does: on the page, saved, and one step of Undo. `alone`: a name or a text that was
  *  kept when its field was left (the click that left it is another action). */
-function make(label: string, edits: Edit[], alone = false): void {
+function make(label: string, edits: Edit[], alone = false, more: About[] = []): void {
   const real = edits.filter((e) => !equal(e.before, e.after));
   if (!real.length) return;
   for (const e of real) put(e.part, (e.after ?? e.before)!.id, e.after);
-  undoable(label, real, alone);
+  undoable(label, real, alone, more);
 }
 
 /** The place at the end of a list, or before the thing at `at`. No room there any more: the whole list
  *  is numbered again (`edits` gets the ones that change). */
 function placed<P extends 'columns' | 'cards'>(part: P, list: Things[P][], at: number, n: number): { sorts: number[]; edits: Edit[] } {
   const { sorts, others } = placeAt<Things[P]>(list, at, n);
-  return { sorts, edits: others.map((x) => edit(part, list.find((y) => y.id === x.id)!, x)) };
+  return { sorts, edits: others.map((x) => edit(part, list.find((y) => y.id === x.id)!, x, true)) };
 }
 
 // ---------- boards ----------
@@ -203,7 +225,7 @@ export function deleteBoard(id: string): void {
 function showBoard(open: string | null, label: string): void {
   const was = view.value.open;
   setView({ open });
-  remember(label, () => setView({ open: was }), () => setView({ open }));
+  remember(label, ['boards:all'], () => setView({ open: was }), () => setView({ open }));
 }
 
 // ---------- columns ----------
@@ -310,10 +332,10 @@ export function tickCards(ids: string[]): void {
   make('tick', [...to].flatMap(([id, list]) => moved(list, id, 0)));
 }
 
-/** The sub-tasks of a card after a change. */
-export function changeSteps(id: string, label: string, change: (steps: Step[]) => Step[], alone = false): void {
+/** The sub-tasks of a card after a change. `moved`: the one that has another place. */
+export function changeSteps(id: string, label: string, change: (steps: Step[]) => Step[], alone = false, moved?: string): void {
   const card = find('cards', id);
-  if (card) make(label, [edit('cards', card, { ...card, steps: change(card.steps) })], alone);
+  if (card) make(label, [edit('cards', card, { ...card, steps: change(card.steps) })], alone, moved ? [`step:${moved}`] : []);
 }
 
 export const tickStep = (id: string, stepId: string): void => changeSteps(id, 'tick', (list) => list.map((s) => (s.id === stepId ? { ...s, done: !s.done } : s)));

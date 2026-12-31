@@ -22,7 +22,8 @@ export function newBoard(): void {
 
 export function boardChoices(board: Board): (Choice | false)[] {
   return [
-    undoChoice(),
+    // (The other boards are in it, too: one that was deleted comes back from here.)
+    undoChoice(`board:${board.id}`, 'boards:all'),
     'sep',
     ...inOrder(data.value.boards).map((b): Choice => ({ icon: 'kanban', label: b.name, key: b.id === board.id ? TICK : undefined, onPick: () => setView({ open: b.id }) })),
     { icon: 'plus', label: 'New board', onPick: newBoard },
@@ -63,7 +64,7 @@ export function columnChoices(boardId: string, ids: string[]): Choice[] {
 export function cardChoices(board: Board, ids: string[], onOpen: () => void): (Choice | false)[] {
   const one = ids.length === 1;
   return [
-    undoChoice(),
+    undoChoice(...ids.map((id) => `card:${id}`)),
     'sep',
     one && { icon: 'expand', label: 'Open', onPick: onOpen },
     { icon: 'tag', label: 'Label', sub: labelChoices(board.id, ids) },
@@ -78,7 +79,7 @@ export function headingChoices(column: Column, how: { look: Look; mobile: boolea
   const at = columns.findIndex((c) => c.id === column.id);
   const down = how.look === 'rows' || (how.look === 'box' && how.mobile);
   return [
-    undoChoice(),
+    undoChoice(`column:${column.id}`),
     'sep',
     { icon: 'pen', label: 'Rename', onPick: how.onRename },
     how.look === 'box'

@@ -209,7 +209,7 @@ function ItemRow({ item, week, tags, picked, child, fold, onNext }: { item: Item
       data-parent={item.parentId ?? undefined}
       style={tag ? tagVar(tags, tag.id) : undefined}
       onContextMenu={(e) => {
-        // Not in a menu of Bento that is open. (The menu of the system never shows: App.tsx.)
+        // Not in a menu of Bento that is open. (The menu of the system never shows: SpaceMenu.tsx.)
         if ((e.target as HTMLElement).closest('[data-popover]')) return;
         e.preventDefault();
         // A finger: the hold below opens the menu (some phones also send this, some do not).
@@ -344,7 +344,7 @@ function AddLine({ day, label, week, tags, parent }: { day: string; label: strin
       className="add"
       onMouseDown={(e) => {
         // A click on the empty room under the items, or beside the text, goes to the text line
-        // (not a right click: that opens the menu of an empty place, App.tsx).
+        // (not a right click: that opens the menu of an empty place, SpaceMenu.tsx).
         if (e.button !== 0) return;
         if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains('add-box')) return;
         e.preventDefault();
@@ -493,7 +493,7 @@ function DayRow({ d, week, tags, picked, go }: { d: DayInfo; week: Week; tags: T
     );
 
   return (
-    <section ref={section} className={`drow${d.isToday ? ' today' : ''}`} data-day={d.day} aria-label={`${d.name} ${d.date}`}>
+    <section ref={section} className={`drow${d.isToday ? ' today' : ''}`} data-day={d.day} data-undo={`day:${d.day}`} aria-label={`${d.name} ${d.date}`}>
       <div className="dlab">
         <span className="dname">{d.name}</span>
         <span className="dnum">{d.date}</span>

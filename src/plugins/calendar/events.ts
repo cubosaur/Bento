@@ -6,7 +6,7 @@ import { onBack, overlay, own, pendingOf, queue, ready, Shadow } from '../../lib
 import { Signal, toast, useSignal } from '../../lib/signal';
 import { Changes, copyGet, copyPut, copyPutAll, whenIdle } from '../../lib/store';
 import { learnRole, learnTag } from '../../lib/tagMemory';
-import { remember } from '../../lib/undo';
+import { remember, type About, type Touched } from '../../lib/undo';
 import { eventsOn, occursOn } from '../../../shared/events';
 import { useGoogleEvents } from './gcal';
 
@@ -105,6 +105,22 @@ function eventLabel(was: CalEvent, ev: CalEvent): string {
   return 'event change';
 }
 
+/** What the menu of a free place of a day asks Undo about (lib/undo.ts). */
+const EVENTS_OF = 'events:';
+export const aboutDay = (day: string): About => `${EVENTS_OF}${day}`;
+/** What the menu of an event asks it about. (One of Google: by its id there, for all
+ *  its repeats.) */
+export const aboutEvent = (ev: CalEvent): About => `event:${(ev.source && ev.uid) || ev.id}`;
+
+/** What a change of an event is about: the event, and each day it came to, left, or has another time
+ *  on. A series that only leaves out a day (the event of that day was deleted or changed on its own)
+ *  is as it was, but for that day. */
+function touched(was: CalEvent | null, now: CalEvent | null): Touched {
+  const at = (ev: CalEvent | null, day: string) => (ev && eventsOn([ev], day).length ? `${ev.start} ${ev.end}` : '');
+  const day = (asked: string) => asked.startsWith(EVENTS_OF) && at(was, asked.slice(EVENTS_OF.length)) !== at(now, asked.slice(EVENTS_OF.length));
+  const rest = (ev: CalEvent) => JSON.stringify({ ...ev, skip: undefined });
+  return was && now && rest(was) === rest(now) ? [day] : [`event:${(was ?? now)!.id}`, day];
+}
 /** Make the list right for the days from..to: asks the server when they are outside the days
  *  it has, or when its answer is older than a minute. */
 async function needEvents(from: string, to: string): Promise<void> {
@@ -209,14 +225,14 @@ export function useEvents(from: string, to: string) {
     // when none is sent: Undo sends the empty list (until 1.76 an undone "This event" came back
     // with the next read).
     const back = before && before.repeat !== 'none' && !before.skip ? { ...before, skip: [] } : before;
-    if (!back) remember('new event', () => dropEventHere(ev.id), () => putEventHere(ev));
-    else if (JSON.stringify(before) !== JSON.stringify(ev)) remember(eventLabel(back, ev), () => putEventHere(back), () => putEventHere(ev));
+    if (!back) remember('new event', touched(null, ev), () => dropEventHere(ev.id), () => putEventHere(ev));
+    else if (JSON.stringify(before) !== JSON.stringify(ev)) remember(eventLabel(back, ev), touched(back, ev), () => putEventHere(back), () => putEventHere(ev));
     putEventHere(ev);
   }, []);
 
   const remove = useCallback((id: string) => {
     const was = eventList.value.find((e) => e.id === id);
-    if (was) remember('delete', () => putEventHere(was), () => dropEventHere(id));
+    if (was) remember('delete', touched(was, null), () => putEventHere(was), () => dropEventHere(id));
     dropEventHere(id);
   }, []);
 

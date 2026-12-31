@@ -2,6 +2,11 @@
 
 One section for each day, newest first. Each change shows the version it came with (for example `2.0`), the newest version first. Labels: `NEW` a new feature, `IMPROVED` a feature that works better, `FIXED` a problem that is gone. Each line is short: what changed, in a few plain words. A change only for the desktop or only for Android says so after its version (`Desktop`, `Android`).
 
+## 31 December 2026 - Version 2.22
+
+`FIXED`
+- `2.22` **A right-click menu has Undo only where your last change was.** On the thing itself, or on the place it came to or left. Ctrl+Z works from anywhere.
+
 ## 30 December 2026 - Version 2.21
 
 `IMPROVED`

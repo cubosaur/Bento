@@ -4,7 +4,7 @@ import { todayIso } from '../../lib/dates';
 import { own, pendingOf, queue, ready, Shadow } from '../../lib/outbox';
 import { Signal } from '../../lib/signal';
 import { Changes, copyGet, copyPut } from '../../lib/store';
-import { remember } from '../../lib/undo';
+import { remember, type About } from '../../lib/undo';
 import { doneIn, marksOf, periodOf, type Cadence, type Data, type Mark, type Routine } from '../../../shared/routines';
 
 export { doneIn, marksOf, periodOf, type Cadence, type Data, type Mark, type Routine };
@@ -151,19 +151,28 @@ export function addRoutine(name: string, cadence: Cadence): void {
   const r: Routine = { id: newId(), name, cadence, times: 1, sort: lastSort(cadence) + 1, first: today, until: null };
   putRoutine(r);
   // (Taken back: deleted on the day it was made, so it counts for no day.)
-  remember('new routine', () => putRoutine({ ...r, until: today }), () => putRoutine(r));
+  remember('new routine', aboutRoutine(r), () => putRoutine({ ...r, until: today }), () => putRoutine(r));
 }
 
-export function changeRoutine(id: string, change: Partial<Routine>, label: string, alone = false): void {
+/** What a step of Undo is about (lib/undo.ts): the routine; and when it came, went or moved, its group. */
+const aboutRoutine = (...versions: Routine[]): About[] => versions.flatMap((r): About[] => [`routine:${r.id}`, `routines:${r.cadence}`]);
+/** A mark is one of a day, of a week or of a month: the menu of the routine on another one does not
+ *  take it back. */
+export const aboutMark = (r: Routine, day: string): About => `mark:${r.id}:${periodOf(r.cadence, day)}`;
+
+export function changeRoutine(id: string, change: Partial<Routine>, label: string, alone = false, about: About[] = [`routine:${id}`]): void {
   const before = find(id);
   if (!before) return;
   const next = { ...before, ...change };
   if (JSON.stringify(next) === JSON.stringify(before)) return;
   putRoutine(next);
-  remember(label, () => putRoutine(before), () => putRoutine(next), alone);
+  remember(label, about, () => putRoutine(before), () => putRoutine(next), alone);
 }
 
-export const deleteRoutine = (id: string): void => changeRoutine(id, { until: todayIso() }, 'delete');
+export function deleteRoutine(id: string): void {
+  const r = find(id);
+  if (r) changeRoutine(id, { until: todayIso() }, 'delete', false, aboutRoutine(r));
+}
 
 /** The most times a routine can be set to in a day, a week or a month. */
 export const MOST_TIMES: Record<Cadence, number> = { day: 1, week: 6, month: 10 };
@@ -181,8 +190,9 @@ export function moveRoutine(id: string, cadence: Cadence, before: string | null)
   const to = list.findIndex((x) => x.id === before);
   list.splice(to < 0 ? list.length : to, 0, r);
   const group: Partial<Routine> = r.cadence === cadence ? {} : { cadence, times: Math.min(r.times, MOST_TIMES[cadence]), first: cadence === 'day' ? todayIso() : r.first };
-  // Numbered again: only the ones whose place changed are saved, all in one step of Undo.
-  list.forEach((x, i) => changeRoutine(x.id, x.id === id ? { ...group, sort: i + 1 } : { sort: i + 1 }, 'move'));
+  // Numbered again: only the ones whose place changed are saved, all in one step of Undo, about this one.
+  const about = aboutRoutine(r, { ...r, ...group });
+  list.forEach((x, i) => changeRoutine(x.id, x.id === id ? { ...group, sort: i + 1 } : { sort: i + 1 }, 'move', false, about));
 }
 
 /** What a day of a routine is: done, a rest day, or nothing. */
@@ -191,7 +201,8 @@ export function setMark(id: string, day: string, mark: Mark | null): void {
   if (before === mark) return;
   putMark(id, day, mark);
   const label = mark === 2 || (!mark && before === 2) ? 'rest day' : 'tick';
-  remember(label, () => putMark(id, day, before), () => putMark(id, day, mark));
+  const r = find(id);
+  remember(label, r ? [aboutMark(r, day)] : [], () => putMark(id, day, before), () => putMark(id, day, mark));
 }
 
 /** The share of a day that counts for the streak (Settings), for all devices. */

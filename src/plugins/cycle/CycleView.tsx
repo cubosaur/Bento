@@ -152,7 +152,7 @@ export function CycleView({ mobile }: PageProps) {
       set.period && { icon: 'water', label: 'Period', key: d.period ? tick : undefined, onPick: () => setDay(day, { period: !d.period }) },
       set.migraine && { icon: 'bolt', label: 'Migraine', key: d.migraine ? tick : undefined, onPick: () => setDay(day, { migraine: !d.migraine }) },
       !blind && 'sep',
-      !blind && undoChoice(),
+      !blind && undoChoice(`health:${day}`),
     ];
   };
 
@@ -191,7 +191,7 @@ export function CycleView({ mobile }: PageProps) {
                   setMenu({ day, x: r.left + 10, y: r.bottom - 8 });
                 }}
                 onContextMenu={(ev) => {
-                  // The same menu where the pointer is. (Taken: not the menu of an empty place, App.tsx.)
+                  // The same menu where the pointer is. (Taken: not the menu of an empty place, SpaceMenu.tsx.)
                   ev.preventDefault();
                   (ev.nativeEvent as MouseEvent & { bentoMenu?: boolean }).bentoMenu = true;
                   setMenu({ day, x: ev.clientX, y: ev.clientY });
@@ -212,7 +212,7 @@ export function CycleView({ mobile }: PageProps) {
             {fromIso(today).getDate()} {monthName(today)}
             {cycleDay ? ` · cycle day ${cycleDay}` : ''}
           </small>
-          <div className="cy-togs">
+          <div className="cy-togs" data-undo={blind ? undefined : `health:${today}`}>
             {set.period && (
               <label className="cy-tog">
                 <span className="cy-ic per">

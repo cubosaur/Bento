@@ -290,7 +290,7 @@ export function CanvasList() {
   const picked = board ? sel.group(board.id).flatMap((id) => all?.find((b) => b.id === id) ?? []) : [];
 
   return (
-    <div className="listv cv-list" onPointerDown={sel.frame}>
+    <div className="listv cv-list" data-undo="canvases:all" onPointerDown={sel.frame}>
       <div className="listv-in">
         <div className="listv-head">
           {draft?.kind === 'board' && !draft.group ? (
@@ -344,7 +344,7 @@ export function CanvasList() {
           </div>
         )}
         {sections.map((s) => (
-          <section key={s.key} className={`cv-section${drag && drag.over === s.key ? ' over' : ''}`} data-section={arrange === 'group' ? s.key : undefined}>
+          <section key={s.key} className={`cv-section${drag && drag.over === s.key ? ' over' : ''}`} data-section={arrange === 'group' ? s.key : undefined} data-undo={s.group ? `canvasgroup:${s.group.id}` : undefined}>
             {s.title !== null && heading(s)}
             <div className="cv-grid">
               {draft?.kind === 'board' && s.group && draft.group === s.group.id && boardDraft(s.group.id)}
@@ -397,7 +397,7 @@ export function CanvasList() {
           onClose={menu.close}
           choices={
             [
-              undoChoice(),
+              undoChoice(`canvasgroup:${group.id}`),
               'sep',
               { icon: 'plus', label: 'New canvas', onPick: () => setDraft({ kind: 'board', group: group.id }) },
               { icon: 'pen', label: 'Rename', onPick: () => setRenaming(group.id) },

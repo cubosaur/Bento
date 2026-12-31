@@ -120,7 +120,7 @@ export function Tray({ editor, look }: { editor: Editor; look: TrayLook }) {
 
   const asked = menu.at ? items.find((t) => t.id === menuFor.current) : undefined;
   return (
-    <aside className={`cv-tray panel${over ? ' over' : ''}`} data-ui aria-label="Tray" onPointerDown={(e) => e.stopPropagation()} {...dropBind}>
+    <aside className={`cv-tray panel${over ? ' over' : ''}`} data-ui data-undo="tray:all" aria-label="Tray" onPointerDown={(e) => e.stopPropagation()} {...dropBind}>
       <header>
         <h3 className="cv-tray-h">Tray</h3>
         <button className="icon-btn" aria-label="Minimize the tray" title="Minimize the tray" onClick={() => putSmall(true)}>
@@ -168,7 +168,7 @@ export function Tray({ editor, look }: { editor: Editor; look: TrayLook }) {
           at={menu.at}
           onClose={menu.close}
           choices={[
-            undoChoice(),
+            undoChoice(`tray:${asked.id}`),
             'sep',
             { icon: 'plus', label: 'Place on the canvas', onPick: () => void editor.place([asked]) },
             items.length > 1 && { icon: 'plus', label: `Place all ${items.length}`, onPick: () => void editor.place([...items]) },

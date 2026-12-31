@@ -9,7 +9,7 @@ import { overlay, own, pendingOf, queue, ready, Shadow } from './outbox';
 import { Signal } from './signal';
 import { Changes, copyGet, copyPut } from './store';
 import { useTags } from './tags';
-import { remember } from './undo';
+import { remember, type About } from './undo';
 
 /* A page of notes: cards by date, the newest first. Two plugins have one: the meeting notes and the achievements. What they
  * share is here: the list and its copy on this device, saving, Undo, the lines of the months or
@@ -269,10 +269,13 @@ export function useNotes(kind: NoteKind) {
     return () => void noteSet.delete(set);
   }, [kind]);
 
+  /** A note that came, went or moved to another day: Undo is about it and about the list (lib/undo.ts). */
+  const about = (id: string): About[] => [`note:${id}`, `notes:${kind}`];
+
   const change = (note: Note, patch: Partial<Note>, now = false) => {
     const next = { ...note, ...patch };
     // A date or a tag (kept at once) is a step of Undo; a text when its field is left (below).
-    if (now) remember(patch.tagId !== undefined ? 'tag' : 'date', () => setNoteTo(kind, note.id, note), () => setNoteTo(kind, note.id, next));
+    if (now) remember(patch.tagId !== undefined ? 'tag' : 'date', patch.day !== undefined ? about(note.id) : [`note:${note.id}`], () => setNoteTo(kind, note.id, note), () => setNoteTo(kind, note.id, next));
     setNotes((all) => all.map((n) => (n.id === note.id ? next : n)));
     latest.current.set(note.id, next);
     const timer = timers.current.get(note.id);
@@ -300,7 +303,7 @@ export function useNotes(kind: NoteKind) {
     latest.current.set(note.id, note);
     setFresh(note.id);
     flush(note.id);
-    remember('new note', () => setNoteTo(kind, note.id, null), () => setNoteTo(kind, note.id, note));
+    remember('new note', about(note.id), () => setNoteTo(kind, note.id, null), () => setNoteTo(kind, note.id, note));
     return note;
   };
 
@@ -317,7 +320,7 @@ export function useNotes(kind: NoteKind) {
     editStart.current.delete(note.id);
     const end = latest.current.get(note.id);
     if (!start || !end || (start.title === end.title && start.body === end.body)) return;
-    remember('edit', () => setNoteTo(kind, note.id, { ...end, title: start.title, body: start.body }), () => setNoteTo(kind, note.id, end), true);
+    remember('edit', [`note:${note.id}`], () => setNoteTo(kind, note.id, { ...end, title: start.title, body: start.body }), () => setNoteTo(kind, note.id, end), true);
   };
 
   /** The note as it is here now. */
@@ -326,7 +329,7 @@ export function useNotes(kind: NoteKind) {
   /** Delete a note: a step of Undo. */
   const remove = (id: string) => {
     const was = noteOf(id);
-    if (was) remember('delete', () => setNoteTo(kind, id, was), () => setNoteTo(kind, id, null));
+    if (was) remember('delete', about(id), () => setNoteTo(kind, id, was), () => setNoteTo(kind, id, null));
     const timer = timers.current.get(id);
     if (timer) window.clearTimeout(timer);
     timers.current.delete(id);

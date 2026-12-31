@@ -170,7 +170,7 @@ export function useMenuAt(): {
     bind: {
       onContextMenu: (e) => {
         const native = e.nativeEvent as Taken;
-        // Not in a menu of Bento that is open. (The menu of the system never shows: App.tsx.)
+        // Not in a menu of Bento that is open. (The menu of the system never shows: SpaceMenu.tsx.)
         if (native.bentoMenu || (e.target as HTMLElement).closest('[data-popover]')) return;
         native.bentoMenu = true;
         e.preventDefault();

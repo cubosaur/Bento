@@ -9,7 +9,7 @@ import { useSignal } from '../../lib/signal';
 import { undoChoice } from '../../lib/undo';
 import { Line } from './Line';
 import { firstDay, summary } from '../../../shared/routines';
-import { addRoutine, changeRoutine, data, deleteRoutine, doneIn, listOf, load, marksOf, MOST_TIMES, moveRoutine, setMark, state, type Cadence, type Data, type Routine } from './store';
+import { aboutMark, addRoutine, changeRoutine, data, deleteRoutine, doneIn, listOf, load, marksOf, MOST_TIMES, moveRoutine, setMark, state, type Cadence, type Data, type Routine } from './store';
 import { inPage } from '../../lib/zoom';
 
 /* The page of Consistency: the week as
@@ -140,6 +140,11 @@ export function ConsistencyView({ start }: PageProps) {
   const menuFor = useRef<string | null>(null);
   const menuOpen = useRef(false);
   menuOpen.current = !!menu.at;
+  const asked = menu.at ? d.routines.find((r) => r.id === menuFor.current && !r.until) : undefined;
+  /** Undo in that menu, when the last step was about the routine or its mark of this day (week, month).
+   *  Only when it was so as the menu opened: its slider makes steps, and must not move under the pointer. */
+  const undoOf = (r: Routine, day: string) => undoChoice(`routine:${r.id}`, aboutMark(r, day));
+  const undoAtOpen = useMemo(() => !!asked && !!day && !!undoOf(asked, day), [menu.at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Read when the page opens and when the window comes back; a page that stays open sees the day change.
   useEffect(() => {
@@ -399,14 +404,12 @@ export function ConsistencyView({ start }: PageProps) {
     week: 'Weekly',
     month: at.slice(0, 7) === today.slice(0, 7) ? 'Monthly' : `Monthly · ${monthName(at)}`,
   };
-  const asked = menu.at ? d.routines.find((r) => r.id === menuFor.current && !r.until) : undefined;
-
   const choices = (r: Routine, day: string): (Choice | false)[] => {
     const marks = marksOf(d, r.id);
     const tickMark = <Icon name="check" size={14} />;
     const rests = marks.get(day) === 2;
     return [
-      undoChoice(),
+      undoAtOpen && undoOf(r, day),
       'sep',
       r.cadence === 'day' && { icon: 'moon', label: day === today ? 'Rest day today' : 'Rest day', key: rests ? tickMark : undefined, onPick: () => setMark(r.id, day, rests ? null : 2) },
       r.cadence === 'day' && 'sep',
@@ -445,7 +448,7 @@ export function ConsistencyView({ start }: PageProps) {
         )}
         {day &&
           CADENCES.map((cadence) => (
-            <section key={cadence} className="cs-group" data-cadence={cadence} aria-label={heading[cadence]}>
+            <section key={cadence} className="cs-group" data-cadence={cadence} data-undo={`routines:${cadence}`} aria-label={heading[cadence]}>
               <h3 className="month-h">{heading[cadence]}</h3>
               <div className={`cs-cards${drag?.at?.cadence === cadence && !drag.at.id ? ' land' : ''}`}>
                 {listOf(d, cadence).map((r, i) => card(r, i, day))}
